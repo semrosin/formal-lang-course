@@ -31,7 +31,9 @@ jobs:
           java-version: '17'
 
       - name: Generate graph query parser
-        run: rye run python scripts/generate_graph_query_parser.py
+        run: |
+          rye run python -m antlerinator --force --output project/_generated/antlr.jar
+          java -jar project/_generated/antlr.jar -Dlanguage=Python3 -Xexact-output-dir -o project/_generated project/GraphQuery.g4
 
       - name: Run tests
         run: python scripts/run_tests.py
