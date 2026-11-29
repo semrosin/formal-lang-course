@@ -24,5 +24,14 @@ jobs:
       - name: Sync dependencies
         run: rye sync
 
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Generate graph query parser
+        run: rye run python scripts/generate_graph_query_parser.py
+
       - name: Run tests
         run: python scripts/run_tests.py
