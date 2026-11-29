@@ -10,7 +10,7 @@ class _SyntaxErrors(ErrorListener):
     def __init__(self):
         self.found = False
 
-    def syntaxError(self, recognizer, offendingSymbol, line, column, msg, e):
+    def syntaxError(self, *_):
         self.found = True
 
 
@@ -18,13 +18,13 @@ class _NodeCounter(ParseTreeListener):
     def __init__(self):
         self.count = 0
 
-    def enterEveryRule(self, ctx):
+    def enterEveryRule(self, _ctx):
         self.count += 1
 
-    def visitTerminal(self, node):
+    def visitTerminal(self, _node):
         self.count += 1
 
-    def visitErrorNode(self, node):
+    def visitErrorNode(self, _node):
         self.count += 1
 
 
