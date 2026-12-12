@@ -148,3 +148,5 @@ _minted-presentation/
 
 # MacOS
 .DS_Store
+
+/project/_generated/
