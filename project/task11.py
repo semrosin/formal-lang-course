@@ -8,10 +8,11 @@ from project._generated.GraphQueryParser import GraphQueryParser
 
 class _SyntaxErrors(ErrorListener):
     def __init__(self):
-        self.found = False
+        self.message = None
 
-    def syntaxError(self, *_):
-        self.found = True
+    def syntaxError(self, recognizer, symbol, line, column, msg, exc):
+        if self.message is None:
+            self.message = f"Line {line}, column {column + 1}: {msg}"
 
 
 class _NodeCounter(ParseTreeListener):
@@ -53,7 +54,8 @@ def program_to_tree(program: str) -> tuple[ParserRuleContext, bool]:
         recognizer.addErrorListener(errors)
 
     tree = parser.prog()
-    return tree, not errors.found
+    tree.syntax_error = errors.message
+    return tree, errors.message is None
 
 
 def nodes_count(tree: ParserRuleContext) -> int:
