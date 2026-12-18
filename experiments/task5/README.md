@@ -32,4 +32,26 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup_task5.ps1
 .\.venv-task5\Scripts\python.exe -m project.task5 run --profile pilot --resume
 ```
 
-Откройте [ноутбук](rpq_experiments.ipynb) с ядром `.venv-task5\Scripts\python.exe` и выполните все ячейки. По умолчанию он читает готовые результаты. Если полная серия ещё не начата, используется пилот. Пилотные значения нужны только для проверки вычислений и графиков.
+Откройте [ноутбук](rpq_experiments.ipynb) с ядром `.venv-task5\Scripts\python.exe` и выполните все ячейки. По умолчанию он читает готовые результаты. Если локальной полной серии нет, ноутбук читает данные из archive, а при их отсутствии использует пилот. Пилотные значения нужны только для проверки вычислений и графиков.
+
+## Воспроизведение на Linux
+
+Из корня репозитория с установленным uv выполните следующие команды.
+
+```bash
+mkdir -p .cache
+uv venv --python 3.12 .venv-task5
+uv venv --python 3.12 .cache/flpq
+uv pip install --python .venv-task5/bin/python -r project/task5/requirements.txt
+uv pip install --python .cache/flpq/bin/python -r project/task5/download.txt
+.cache/flpq/bin/python project/task5/download.py
+.venv-task5/bin/python -m project.task5.data
+.venv-task5/bin/python -m project.task5 run --profile full --resume
+```
+
+Для просмотра архива достаточно установить основное окружение и выбрать его ядром в Jupyter. Параметр prepare в ноутбуке вызывает скрипт PowerShell для Windows, на Linux оставьте его выключенным.
+
+## Материалы защиты
+
+[Презентация](rpq.pdf), [исходник Typst](rpq.typ), [текст доклада и вопросы](defense.md).
+Для сборки слайдов выполните `typst compile rpq.typ` в этом каталоге. Числа на слайдах и выводы в конце ноутбука относятся к серии от 18 декабря 2026 года из archive. При повторном запуске на другом компьютере сверьте их с новыми таблицами.
