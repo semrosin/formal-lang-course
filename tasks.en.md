@@ -142,7 +142,7 @@ For writing the report, you may find inspiration in the recommendations [here (i
 - [ ] Create a Python notebook and include the necessary dependencies.
 - [ ] Include solutions from previous tasks.
 - [ ] Prepare the dataset.
-  - [ ] Choose several graphs from the [collection](https://formallanguageconstrainedpathquerying.github.io/CFPQ_Data/graphs/index.html).
+  - [ ] Choose several graphs from the [collection](https://formallanguageconstrainedpathquerying.github.io/FLPQ_Data/graphs/index.html).
     Be sure to justify why you selected these particular graphs.
   - [ ] Using the function from the first homework, find the edge labels of the graphs and, based on this information, formulate at least four different queries for each graph. It's better to use the most frequent labels.
     Query requirements:
@@ -156,7 +156,7 @@ For writing the report, you may find inspiration in the recommendations [here (i
           - `(m1 | m3)+ m2*`
           - `m1 m2 m3 (m3|m1)*`
       - The queries should use all commonly accepted regular expression constructs (closure, concatenation, alternation). That is, at least one query for each graph must contain each of these constructs.
-  - [ ] To generate the sets of start vertices, use [this function](https://formallanguageconstrainedpathquerying.github.io/CFPQ_Data/reference/graphs/generated/cfpq_data.graphs.utils.multiple_source_utils.html#cfpq_data.graphs.utils.multiple_source_utils.generate_multiple_source).
+  - [ ] To generate the sets of start vertices, use [this function](https://formallanguageconstrainedpathquerying.github.io/FLPQ_Data/reference/graphs/generated/flpq_data.graphs.utils.multiple_source_utils.html#flpq_data.graphs.utils.multiple_source_utils.generate_multiple_source).
     Remember that the computation time of the query depends heavily on how the start set is constructed.
 - [ ] Formulate the stages of the experiment. What needs to be done to answer the posed questions? Why?
 - [ ] Perform the necessary experiments and measurements.
