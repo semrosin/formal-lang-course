@@ -199,20 +199,27 @@ def extract_pairs(reached, starts, graph):
     }
 
 
-def tensor_matrix(dfa, matrices, n, fmt="csr"):
+def tensor_matrix(dfa, matrices, n, fmt="csr", profile=None):
     """Project the closure of the product onto the graph's vertex space."""
     size = n * dfa.states_count
     product = csr_matrix((size, size), dtype=bool).asformat(fmt)
     for symbol, step in dfa.matrices.items():
         if symbol in matrices:
             product += kron(step, matrices[symbol], format=fmt)
-    closure = product + eye(size, format=fmt, dtype=bool)
+    closure = product
+    del product
     while True:
-        expanded = closure @ closure  # diagonal already contains the identity
+        if profile is not None:
+            profile["squares"] += 1
+            profile["closure_nnz"] = closure.nnz
+        expanded = closure + closure @ closure
         if expanded.nnz == closure.nnz:
             break
         closure = expanded
+    del expanded
     result = csr_matrix((n, n), dtype=bool).asformat(fmt)
+    if dfa.start_states & dfa.final_states:
+        result = eye(n, format=fmt, dtype=bool)
     for i in dfa.start_states:
         for j in dfa.final_states:
             result += closure[i * n : (i + 1) * n, j * n : (j + 1) * n]

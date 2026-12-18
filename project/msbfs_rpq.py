@@ -32,18 +32,28 @@ def ms_bfs_based_rpq(
     }
 
 
-def bfs_matrix(dfa, matrices, n, starts, fmt="csr", front_fmt="csr", block=500000):
+def bfs_matrix(
+    dfa, matrices, n, starts, fmt="csr", front_fmt="csr", block=500000, profile=None
+):
     """Return one row per source, with bounded temporary frontier sizes."""
     if len(starts) > block:
+        # Avoid one N+1 column pointer array per block when stacking CSC.
         return vstack(
             [
                 bfs_matrix(
-                    dfa, matrices, n, starts[i : i + block], fmt, front_fmt, block
-                )
+                    dfa,
+                    matrices,
+                    n,
+                    starts[i : i + block],
+                    fmt,
+                    front_fmt,
+                    block,
+                    profile,
+                ).tocsr()
                 for i in range(0, len(starts), block)
             ],
-            format=front_fmt,
-        )
+            format="csr",
+        ).asformat(front_fmt)
     shape = (len(starts), n)
     empty = csr_matrix(shape, dtype=bool).asformat(front_fmt)
     initial = csr_matrix(
@@ -57,7 +67,14 @@ def bfs_matrix(dfa, matrices, n, starts, fmt="csr", front_fmt="csr", block=50000
         if label in matrices
         for u, v in zip(*m.nonzero())
     ]
+    depth = 0
     while front:
+        if profile is not None:
+            depth += 1
+            profile["depth"] = max(profile["depth"], depth)
+            profile["peak_front"] = max(
+                profile["peak_front"], sum(x.nnz for x in front.values())
+            )
         candidates = {}
         for u, v, matrix in steps:
             if u in front:
