@@ -14,7 +14,21 @@ class GraphInfo(NamedTuple):
     labels: set[str]
 
 
-def get_graph_info(graph_name: str) -> GraphInfo:
+def get_graph_info(
+    graph_name: str, *, mtx_dir: pathlib.Path | None = None
+) -> GraphInfo:
+    """Read FLPQ label statistics from headers without constructing a multigraph."""
+    if mtx_dir is not None:
+        sizes, counts = set(), {}
+        for file in sorted(mtx_dir.glob("*.mtx")):
+            with file.open() as stream:
+                header = next(line for line in stream if not line.startswith("%"))
+            rows, cols, nnz = map(int, header.split())
+            sizes.update((rows, cols))
+            counts[file.stem] = nnz
+        if len(sizes) != 1:
+            raise ValueError(f"Missing or inconsistent matrices for {graph_name}")
+        return GraphInfo(sizes.pop(), sum(counts.values()), set(counts))
     graph = cfpq_data.graph_from_csv(cfpq_data.download(graph_name))
     labels = set(nx.get_edge_attributes(graph, "label").values())
     return GraphInfo(graph.number_of_nodes(), graph.number_of_edges(), labels)

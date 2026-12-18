@@ -150,3 +150,7 @@ _minted-presentation/
 .DS_Store
 
 /project/_generated/
+
+.venv-task5/
+/experiments/task5/results/
+/experiments/task5/pilot/

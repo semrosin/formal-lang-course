@@ -1,0 +1,14 @@
+certifi==2026.11.20
+charset-normalizer==3.5.3
+flpq-data==6.3.0
+idna==3.22
+lark==1.3.1
+networkx==3.7
+numpy==2.5.5
+platformdirs==4.16.0
+pydot==4.0.1
+pyformlang==1.0.1
+pyparsing==3.3.4
+rdflib==7.6.0
+requests==2.34.2
+urllib3==2.8.1
