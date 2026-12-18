@@ -182,17 +182,38 @@ def tensor_based_rpq(
 
     regex_matrix = AdjacencyMatrixFA(regex_to_dfa(regex))
     graph_matrix = AdjacencyMatrixFA(graph_to_nfa(graph, start_nodes, final_nodes))
-    product = intersect_automata(regex_matrix, graph_matrix)
-    closure = product.transitive_closure()
 
-    result = set()
-    for source in product.start_states:
-        for target in closure.getrow(source).indices:
-            if target in product.final_states:
-                result.add(
-                    (
-                        product.index_to_state[source][1].value,
-                        product.index_to_state[target][1].value,
-                    )
-                )
+    reached = tensor_matrix(
+        regex_matrix, graph_matrix.matrices, graph_matrix.states_count
+    )
+    return extract_pairs(reached, sorted(graph_matrix.start_states), graph_matrix)
+
+
+def extract_pairs(reached, starts, graph):
+    """Convert selected rows to the public pair representation."""
+    return {
+        (graph.index_to_state[i].value, graph.index_to_state[j].value)
+        for i in starts
+        for j in reached.getrow(i).indices
+        if j in graph.final_states
+    }
+
+
+def tensor_matrix(dfa, matrices, n, fmt="csr"):
+    """Project the closure of the product onto the graph's vertex space."""
+    size = n * dfa.states_count
+    product = csr_matrix((size, size), dtype=bool).asformat(fmt)
+    for symbol, step in dfa.matrices.items():
+        if symbol in matrices:
+            product += kron(step, matrices[symbol], format=fmt)
+    closure = product + eye(size, format=fmt, dtype=bool)
+    while True:
+        expanded = closure @ closure  # diagonal already contains the identity
+        if expanded.nnz == closure.nnz:
+            break
+        closure = expanded
+    result = csr_matrix((n, n), dtype=bool).asformat(fmt)
+    for i in dfa.start_states:
+        for j in dfa.final_states:
+            result += closure[i * n : (i + 1) * n, j * n : (j + 1) * n]
     return result
