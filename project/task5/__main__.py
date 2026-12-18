@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import logging
 import os
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from importlib.metadata import version
 from pathlib import Path
 
@@ -23,7 +25,7 @@ for key in (
 logging.disable(logging.INFO)
 import psutil
 
-from .benchmark import FIELDS, RATES, SEEDS, benchmark
+from .benchmark import FIELDS, RATES, REPEATS, SEEDS, benchmark
 from .data import CACHE, LABELS, TEMPLATES
 
 ROOT = Path("experiments/task5")
@@ -42,14 +44,12 @@ def monitor(args):
         proc = psutil.Process(child.pid)
         try:
             while child.poll() is None:
-                if (
-                    sum(
-                        p.memory_info().rss
-                        for p in [proc, *proc.children(recursive=True)]
-                    )
-                    > LIMIT
-                    or psutil.virtual_memory().available < RESERVE
-                ):
+                rss = 0
+                for process in [proc, *proc.children(recursive=True)]:
+                    # The FLPQ helper can exit between enumeration and sampling.
+                    with suppress(psutil.NoSuchProcess):
+                        rss += process.memory_info().rss
+                if rss > LIMIT or psutil.virtual_memory().available < RESERVE:
                     raise MemoryError("Memory guard triggered")
                 time.sleep(0.1)
         except psutil.NoSuchProcess:
@@ -57,7 +57,8 @@ def monitor(args):
         finally:
             if child.poll() is None:
                 for descendant in proc.children(recursive=True):
-                    descendant.kill()
+                    with suppress(psutil.NoSuchProcess):
+                        descendant.kill()
                 child.kill()
         if child.returncode:
             raise RuntimeError(f"Worker exited with {child.returncode}")
@@ -72,7 +73,7 @@ def main():
     parser.add_argument("--query", type=int, choices=range(1, 5))
     a = parser.parse_args()
     pilot = a.profile == "pilot"
-    folder = ROOT / ("pilot" if pilot else "results")
+    folder = ROOT / ("pilot-v2" if pilot else "results-v2")
     config = folder / "config.json"
     state = (
         json.loads(config.read_text())
@@ -99,10 +100,31 @@ def main():
         ]
         for g, labels in LABELS.items()
     }
+    definition = {
+        "version": 2,
+        "repeats": 1 if pilot else REPEATS,
+        "graphs_sha256": hashlib.sha256(
+            (CACHE / "graphs.csv").read_bytes()
+        ).hexdigest(),
+        "seeds": list(SEEDS),
+        "rates": list(RATES),
+    }
+    if config.exists() and any(state.get(k) != v for k, v in definition.items()):
+        parser.error("Protocol or data changed. Use a fresh results directory.")
+    state.update(definition)
     if not config.exists():
         save(folder / "queries.json", queries)
         shutil.copyfile(CACHE / "graphs.csv", folder / "graphs.csv")
         cpu = platform.processor()
+        if Path("/proc/cpuinfo").exists():
+            cpu = next(
+                (
+                    x.split(":", 1)[1].strip()
+                    for x in Path("/proc/cpuinfo").read_text().splitlines()
+                    if x.startswith("model name")
+                ),
+                cpu,
+            )
         if os.name == "nt":
             import winreg
 
@@ -116,6 +138,7 @@ def main():
             {
                 "cpu": cpu,
                 "os": platform.platform(),
+                "available_at_start": psutil.virtual_memory().available,
                 "ram": psutil.virtual_memory().total,
                 "python": sys.version,
                 "versions": {
@@ -142,6 +165,20 @@ def main():
             job = f"{name} Q{q}"
             if job in state["done"]:
                 continue
+            save(
+                folder / "load.json",
+                {
+                    **(
+                        json.loads((folder / "load.json").read_text())
+                        if (folder / "load.json").exists()
+                        else {}
+                    ),
+                    job: {
+                        "cpu_percent_before": psutil.cpu_percent(interval=1),
+                        "available": psutil.virtual_memory().available,
+                    },
+                },
+            )
             log(f"{len(state['done'])}/36 starting {job}")
             try:
                 monitor(
@@ -162,9 +199,17 @@ def main():
                 with (folder / "failures.csv").open("a", newline="") as out:
                     csv.writer(out).writerow([job, str(error)])
                 log(f"{job} failed: {error}")
+                if (
+                    isinstance(error, MemoryError)
+                    and psutil.virtual_memory().available >= RESERVE
+                ):
+                    continue
                 raise
             state["done"].append(job)
             save(config, state)
+    if len(state["done"]) != 36:
+        log("Partial results. Check failures.csv before retrying.")
+        raise SystemExit(1)
     log("36/36 complete")
 
 

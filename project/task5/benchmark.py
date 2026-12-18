@@ -1,15 +1,16 @@
 """One graph and query per worker. Only sparse computation and slicing are timed."""
 
 import csv
-import hashlib
 import itertools
+import json
+import os
+import subprocess
 import time
-from statistics import mean, median, stdev
+from pathlib import Path
+from statistics import median
 from threading import Event, Thread
-from types import SimpleNamespace
 
 import numpy as np
-from cfpq_data import generate_multiple_source
 
 from project.adjacency_matrix_fa import AdjacencyMatrixFA, tensor_matrix
 from project.msbfs_rpq import bfs_matrix
@@ -33,38 +34,42 @@ FIELDS = [
     "ns",
     "rss_bytes",
     "pairs",
+    "productive",
 ]
 
 
-def sample(population, k, seed):
-    """Sample ranks uniformly in bounded chunks using the course generator."""
+REPEATS = 40
+
+
+def sources(population, k, seed):
+    """Sample original ranks in the FLPQ environment outside timed sections."""
     if k == population:
         return np.arange(k, dtype=np.int32)
-    if k > population // 2:
-        keep = np.ones(population, bool)
-        keep[sample(population, population - k, seed)] = False
-        return np.flatnonzero(keep).astype(np.int32)
-    rng = np.random.default_rng(seed)
-    result = np.empty(k, dtype=np.int32)
-    left = k
-    for start in range(0, population, 500000):
-        width = min(500000, population - start)
-        take = int(rng.hypergeometric(left, population - start - left, width))
-        if take:
-            view = SimpleNamespace(
-                nodes=range(start, start + width),
-                number_of_nodes=lambda width=width: width,
-            )
-            result[k - left : k - left + take] = np.fromiter(
-                generate_multiple_source(view, take, seed=seed + start),
-                dtype=np.int32,
-                count=take,
-            )
-        left -= take
-        if not left:
-            break
-    result.sort()
-    return result
+    path = CACHE / f"sample-{population}-{k}-{seed}.npy"
+    if not path.exists():
+        interpreter = Path(".cache/flpq") / (
+            "Scripts/python.exe" if os.name == "nt" else "bin/python"
+        )
+        subprocess.run(
+            [
+                str(interpreter),
+                "project/task5/sources.py",
+                str(population),
+                str(k),
+                str(seed),
+                str(path),
+            ],
+            check=True,
+        )
+    ranks = np.load(path)
+    if (
+        len(ranks) != k
+        or ranks[0] < 0
+        or ranks[-1] >= population
+        or np.any(ranks[1:] <= ranks[:-1])
+    ):
+        raise ValueError(f"Bad sample: {path}")
+    return ranks
 
 
 def timed(fn):
@@ -92,9 +97,7 @@ def timed(fn):
 
 
 def benchmark(directory, name, q, pilot):
-    n, ids, csr = load(name)
-    width = len(ids)
-    mapping = hashlib.sha256(ids).hexdigest()[:16]
+    n, csr = load(name)
     dfa = AdjacencyMatrixFA(regex_to_dfa(TEMPLATES[q - 1]))
     graphs = {"csr": csr, "csc": {k: m.tocsc() for k, m in csr.items()}}
     path = directory / "measurements.csv"
@@ -103,39 +106,54 @@ def benchmark(directory, name, q, pilot):
         for row in csv.DictReader(stream):
             if row["graph"] == name and int(row["query"]) == q:
                 key = tuple(row[f] for f in FIELDS[2:9])
-                records.setdefault(key, []).append(int(row["ns"]))
+                values = records.setdefault(key, [])
+                if int(row["repeat"]) != len(values):
+                    raise ValueError(f"Bad checkpoint: {key}")
+                values.append(int(row["ns"]))
 
-    def measure(stage, pop, k, seed, algo, fmt, front, fn, expected, extra=False):
+    def measure(stage, pop, k, seed, algo, fmt, front, fn, expected):
         key = tuple(map(str, (stage, pop, k, seed, algo, fmt, front)))
         values = records.setdefault(key, [])
-        target = 1 if pilot else 5
-        if extra and not pilot:
-            target = 10
-        warmed = False
-        while len(values) < target or (
-            not pilot
-            and len(values) < 30
-            and stdev(values) / mean(values) > 0.1
-            and sum(values) < 15e9
-        ):
-            if not warmed and not pilot:
-                fn()
-                warmed = True
+        target = 1 if pilot else REPEATS
+        if not pilot and len(values) < target:
+            fn()
+        while len(values) < target:
             answer, ns, rss = timed(fn)
             if (answer != expected).nnz:
                 raise ValueError(f"Different RPQ results: {key}")
             with path.open("a", newline="") as stream:
                 csv.writer(stream).writerow(
-                    [name, q, *key, len(values), ns, rss, answer.nnz]
+                    [name, q, *key, len(values), ns, rss, answer.nnz, productive]
                 )
             values.append(ns)
             del answer
         return median(values)
 
     def tensor(fmt):
-        return tensor_matrix(dfa, graphs[fmt], width, fmt)
+        return tensor_matrix(dfa, graphs[fmt], n, fmt)
 
-    reference = tensor("csr")
+    profile = {"squares": 0, "closure_nnz": 0, "depth": 0, "peak_front": 0}
+    reference = tensor_matrix(dfa, csr, n, profile=profile)
+    productive = np.count_nonzero(np.diff(reference.indptr))
+    if not productive:
+        raise ValueError(f"{name} Q{q} has no matches")
+    if not pilot:
+        check = bfs_matrix(dfa, csr, n, np.arange(n, dtype=np.int32), profile=profile)
+        if (reference != check).nnz:
+            raise ValueError("Profile mismatch")
+        del check
+        profile.update(
+            vertices=n,
+            pairs=reference.nnz,
+            edges=sum(m.nnz for m in csr.values()),
+            productive=int(productive),
+        )
+        profiles = directory / "profiles.json"
+        previous = json.loads(profiles.read_text()) if profiles.exists() else {}
+        previous[f"{name} Q{q}"] = profile
+        tmp = profiles.with_suffix(".tmp")
+        tmp.write_text(json.dumps(previous, indent=2, default=int))
+        tmp.replace(profiles)
     formats = ("csr", "csc")
     all_times = {
         fmt: measure(
@@ -154,38 +172,27 @@ def benchmark(directory, name, q, pilot):
     best = min(all_times, key=all_times.get)
     complete = reference.asformat(best)
     eligible = np.flatnonzero(
-        csr["b"].getnnz(axis=1)
+        np.diff(csr["a"].indptr)
         if q == 3
-        else csr["a"].getnnz(axis=1) + csr["b"].getnnz(axis=1)
-    )
+        else np.diff(csr["a"].indptr) + np.diff(csr["b"].indptr)
+    ).astype(np.int32)
 
-    def sources(pop, k, seed):
-        if pop == "eligible":
-            return eligible[sample(len(eligible), k, seed)]
-        if k == n:
-            return np.arange(width, dtype=np.int32)
-        # Uniform starts depend on the graph, never on the query.
-        cache = CACHE / f"{name}-{mapping}-{n}-{k}-{seed}.npy"
-        if n > 1000000 and cache.exists():
-            return np.load(cache)
-        chosen = sample(n, k, seed)
-        positions = np.searchsorted(ids, chosen)
-        valid = positions < width
-        positions = positions[valid]
-        selected = positions[ids[positions] == chosen[valid]].astype(np.int32)
-        if n > 1000000:
-            tmp = cache.with_suffix(".tmp.npy")
-            np.save(tmp, selected)
-            tmp.replace(cache)
-        return selected
+    def inputs(pop, k, seed):
+        nonlocal productive
+        ranks = sources(len(eligible) if pop == "eligible" else n, k, seed)
+        starts = eligible[ranks] if pop == "eligible" else ranks
+        if len(starts) != k:
+            raise ValueError("Source count changed")
+        expected = reference if k == n else reference[starts, :]
+        productive = int(np.count_nonzero(np.diff(expected.indptr)))
+        return starts, expected
 
     def bfs(fmt, front):
-        return bfs_matrix(dfa, graphs[fmt], width, starts, fmt, front)
+        return bfs_matrix(dfa, graphs[fmt], n, starts, fmt, front)
 
     scores = {}
     for k in [max(1, n // 100)] if pilot else [max(1, n // 100), n]:
-        starts = sources("uniform", k, 42)
-        expected = reference[starts, :]
+        starts, expected = inputs("uniform", k, 42)
         for fmt in formats:
             for front in formats:
                 value = measure(
@@ -207,40 +214,30 @@ def benchmark(directory, name, q, pilot):
             nonlocal starts
             margins = []
             for seed in SEEDS[:1] if pilot or k == total else SEEDS:
-                starts = sources(pop, k, seed)
-                expected = reference[starts, :]
-
-                def pair(extra, seed=seed, expected=expected, starts=starts):
-                    filtering = measure(
-                        "scale",
-                        pop,
-                        k,
-                        seed,
-                        "filter",
-                        best,
-                        "-",
-                        lambda: complete[starts, :],
-                        expected,
-                        extra,
-                    )
-                    direct = measure(
-                        "scale",
-                        pop,
-                        k,
-                        seed,
-                        "bfs",
-                        fmt,
-                        front,
-                        lambda fmt=fmt, front=front: bfs(fmt, front),
-                        expected,
-                        extra,
-                    )
-                    return direct / (all_times[best] + filtering)
-
-                ratio = pair(False)
-                if 0.9 < ratio < 1.1 and not pilot:
-                    ratio = pair(True)
-                margins.append(ratio - 1)
+                starts, expected = inputs(pop, k, seed)
+                filtering = measure(
+                    "scale",
+                    pop,
+                    k,
+                    seed,
+                    "filter",
+                    best,
+                    "-",
+                    lambda starts=starts: complete[starts, :],
+                    expected,
+                )
+                direct = measure(
+                    "scale",
+                    pop,
+                    k,
+                    seed,
+                    "bfs",
+                    fmt,
+                    front,
+                    lambda fmt=fmt, front=front: bfs(fmt, front),
+                    expected,
+                )
+                margins.append(direct / (all_times[best] + filtering) - 1)
             return median(margins)
 
         sizes = sorted(

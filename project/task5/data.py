@@ -1,4 +1,4 @@
-"""Project the two relevant labels, retaining the original vertex mapping."""
+"""Read only relevant labels without changing vertex indices or dimensions."""
 
 import json
 from pathlib import Path
@@ -9,30 +9,36 @@ from scipy.sparse import csr_matrix
 
 from project.graph_lib import get_graph_info
 
-CACHE = Path(".cache/task5")
+CACHE = Path(".cache/task5-v2")
 LABELS = {
     "sunflow": ("assign", "alloc"),
     "enzyme": ("broaderTransitive", "type"),
     "x264_field_sensitive_alias": ("a", "d"),
     "xz": ("a", "call_91"),
     "scikit-learn": ("wasDerivedFrom", "wasGeneratedBy"),
-    "jiaozi": ("vpsh_3", "eps"),
+    "jiaozi": ("eps", "vpsh_3"),
     "unigraph_2": ("interacts_with", "participate_in"),
     "init": ("a", "d"),
     "yago2s": ("isLocatedIn", "wasBornIn"),
 }
-TEMPLATES = ["a | b", "(a | b) a", "b a*", "(a | b) a*"]
+TEMPLATES = ["a | b", "(a | b) a", "a a*", "(a | b) a*"]
 
 
 def prepare():
     index = json.loads(Path(".cache/task5.json").read_text(encoding="utf8"))
     CACHE.mkdir(exist_ok=True)
     stats = []
+    if len({index[name]["category"] for name in LABELS}) != 9:
+        raise ValueError("Expected nine distinct FLPQ categories")
     for name, labels in LABELS.items():
         entry = index[name]
         path = Path(entry["path"])
         n, m, available = get_graph_info(name, mtx_dir=path)
-        if (n, m) != (entry["n"], entry["m"]) or not set(labels) <= available:
+        if (
+            n < 10000
+            or (n, m) != (entry["n"], entry["m"])
+            or not set(labels) <= available
+        ):
             raise ValueError((name, n, m, entry))
         counts = {}
         for label in sorted(available):
@@ -63,31 +69,38 @@ def prepare():
             ).values
             for label in labels
         ]
-        ids = np.unique(np.concatenate(edges))
-        if ids.min() < 0 or ids.max() >= n:
-            raise ValueError(name)
-        np.savez(
-            CACHE / (name + ".npz"),
-            ids=ids,
-            n=n,
-            **{
-                key: np.searchsorted(ids, e).astype(np.int32)
-                for key, e in zip("ab", edges)
-            },
-        )
+        for label, e in zip(labels, edges, strict=True):
+            if len(e) != counts[label] or e.min() < 0 or e.max() >= n:
+                raise ValueError(f"Invalid edges for {name}/{label}")
+        # A two-edge path with no direct shortcut proves that a+ differs from a.
+        adj = matrix(n, edges[0])
+        if not has_extension(adj, adj):
+            raise ValueError(f"{name}: a a* does not extend a")
+        if not has_extension(adj, matrix(n, edges[1]) + adj):
+            raise ValueError(f"{name}: Q4 does not extend Q1 via a a")
+        np.savez(CACHE / (name + ".npz"), n=n, a=edges[0], b=edges[1])
     pd.DataFrame(stats).to_csv(CACHE / "graphs.csv", index=False)
+
+
+def matrix(n, edges):
+    return csr_matrix((np.ones(len(edges), bool), edges.T), shape=(n, n))
+
+
+def has_extension(adj, direct):
+    """Look for a witness u-a-v-a-w outside direct, without forming A squared."""
+    for u in np.flatnonzero(np.diff(adj.indptr)):
+        targets = direct.indices[direct.indptr[u] : direct.indptr[u + 1]]
+        for v in adj.indices[adj.indptr[u] : adj.indptr[u + 1]]:
+            for w in adj.indices[adj.indptr[v] : adj.indptr[v + 1]]:
+                if w not in targets:
+                    return True
+    return False
 
 
 def load(name):
     with np.load(CACHE / (name + ".npz")) as z:
-        ids = z["ids"]
-        mats = {}
-        for key in "ab":
-            edges = z[key]
-            mats[key] = csr_matrix(
-                (np.ones(len(edges), bool), edges.T), shape=(len(ids), len(ids))
-            )
-        return int(z["n"]), ids, mats
+        n = int(z["n"])
+        return n, {key: matrix(n, z[key]) for key in "ab"}
 
 
 if __name__ == "__main__":
