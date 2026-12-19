@@ -25,12 +25,12 @@ for key in (
 logging.disable(logging.INFO)
 import psutil
 
-from .benchmark import FIELDS, RATES, REPEATS, SEEDS, benchmark
+from .benchmark import FIELDS, RATES, REPEATS, SEEDS, benchmark, reserve
 from .data import CACHE, LABELS, TEMPLATES
 
 ROOT = Path("experiments/task5")
 LIMIT = 12 * 2**30
-RESERVE = 3 * 2**30
+RESERVE = reserve(psutil.virtual_memory().total)
 
 
 def save(path, data):
@@ -73,7 +73,7 @@ def main():
     parser.add_argument("--query", type=int, choices=range(1, 5))
     a = parser.parse_args()
     pilot = a.profile == "pilot"
-    folder = ROOT / ("pilot-v2" if pilot else "results-v2")
+    folder = ROOT / ("pilot-v3" if pilot else "results-v3")
     config = folder / "config.json"
     state = (
         json.loads(config.read_text())
@@ -101,7 +101,9 @@ def main():
         for g, labels in LABELS.items()
     }
     definition = {
-        "version": 2,
+        "version": 3,
+        "reserve_bytes": RESERVE,
+        "graphblas_threads": 1,
         "repeats": 1 if pilot else REPEATS,
         "graphs_sha256": hashlib.sha256(
             (CACHE / "graphs.csv").read_bytes()
@@ -143,7 +145,15 @@ def main():
                 "python": sys.version,
                 "versions": {
                     p: version(p)
-                    for p in ["numpy", "scipy", "pyformlang", "cfpq-data", "psutil"]
+                    for p in [
+                        "numpy",
+                        "scipy",
+                        "pyformlang",
+                        "cfpq-data",
+                        "psutil",
+                        "python-graphblas",
+                        "suitesparse-graphblas",
+                    ]
                 },
                 "flpq_data": "6.3.0",
             },

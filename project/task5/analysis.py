@@ -1,4 +1,4 @@
-"""Descriptive statistics and conservative comparisons for the second series."""
+"""Descriptive statistics and conservative comparisons for the third series."""
 
 import numpy as np
 import pandas as pd
@@ -63,12 +63,18 @@ def summarize(raw, repeats=40):
 
 
 def formats(summary):
+    from .benchmark import FORMATS, LAYOUTS
+
     runs = summary.query("stage=='format'").copy()
     runs["layout"] = runs.matrix.str.upper() + "/" + runs.frontier.str.upper()
     rows = []
     for (graph, q, algo, size), frame in runs.groupby(CASE + ["algorithm", "size"]):
         ranked = frame.sort_values("ms")
-        if len(ranked) != (2 if algo == "tensor" else 4):
+        required = {(fmt, "-") for fmt in FORMATS} if algo == "tensor" else set(LAYOUTS)
+        if (
+            len(ranked) != len(required)
+            or set(zip(frame.matrix, frame.frontier)) != required
+        ):
             raise ValueError("Incomplete format comparison")
         best = ranked.iloc[0]
         rest = ranked.iloc[1:]

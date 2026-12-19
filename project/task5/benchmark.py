@@ -13,7 +13,7 @@ from threading import Event, Thread
 import numpy as np
 
 from project.adjacency_matrix_fa import AdjacencyMatrixFA, tensor_matrix
-from project.msbfs_rpq import bfs_matrix
+from project.msbfs_rpq import bfs_matrix, block_size
 from project.task2 import regex_to_dfa
 
 from .data import CACHE, TEMPLATES, load
@@ -96,10 +96,37 @@ def timed(fn):
     return answer, elapsed, peak[0]
 
 
+def reserve(total):
+    return min(3 * 2**30, total // 4)
+
+
+SCIPY = ("csr", "csc")
+GB = ("gb-csr", "gb-csc", "gb-hypercsr", "gb-hypercsc")
+FORMATS = SCIPY + GB
+LAYOUTS = (
+    *itertools.product(SCIPY, repeat=2),
+    *((f, f) for f in GB),
+    ("gb-csr", "gb-csc"),
+    ("gb-csc", "gb-csr"),
+)
+
+
+def prepare(csr, fmt):
+    if fmt in SCIPY:
+        return {k: m.asformat(fmt) for k, m in csr.items()}
+    from . import graphblas_rpq as gb
+
+    return gb.convert(csr, fmt[3:])
+
+
 def benchmark(directory, name, q, pilot):
+    import psutil
+
+    from . import graphblas_rpq as gb
+
     n, csr = load(name)
     dfa = AdjacencyMatrixFA(regex_to_dfa(TEMPLATES[q - 1]))
-    graphs = {"csr": csr, "csc": {k: m.tocsc() for k, m in csr.items()}}
+
     path = directory / "measurements.csv"
     records = {}
     with path.open() as stream:
@@ -119,7 +146,9 @@ def benchmark(directory, name, q, pilot):
             fn()
         while len(values) < target:
             answer, ns, rss = timed(fn)
-            if (answer != expected).nnz:
+            if fmt in GB:
+                answer = gb.gb.io.to_scipy_sparse(answer, format="csr")
+            if answer.shape != expected.shape or (answer != expected).nnz:
                 raise ValueError(f"Different RPQ results: {key}")
             with path.open("a", newline="") as stream:
                 csv.writer(stream).writerow(
@@ -130,33 +159,47 @@ def benchmark(directory, name, q, pilot):
         return median(values)
 
     def tensor(fmt):
-        return tensor_matrix(dfa, graphs[fmt], n, fmt)
+        if fmt in GB:
+            return gb.tensor(dfa, graph, n, fmt[3:])
+        return tensor_matrix(dfa, graph, n, fmt)
 
     profile = {"squares": 0, "closure_nnz": 0, "depth": 0, "peak_front": 0}
     reference = tensor_matrix(dfa, csr, n, profile=profile)
     productive = np.count_nonzero(np.diff(reference.indptr))
     if not productive:
         raise ValueError(f"{name} Q{q} has no matches")
+    profiles = directory / "profiles.json"
+    previous = json.loads(profiles.read_text()) if profiles.exists() else {}
+    job = f"{name} Q{q}"
+    edges = sum(m.nnz for m in csr.values())
+    memory = psutil.virtual_memory()
+    budget = max(0, memory.available - reserve(memory.total)) * 2 // 3
+    block = previous.get(job, {}).get(
+        "block", block_size(n, n, edges, dfa.states_count, budget)
+    )
     if not pilot:
-        check = bfs_matrix(dfa, csr, n, np.arange(n, dtype=np.int32), profile=profile)
+        check = bfs_matrix(
+            dfa, csr, n, np.arange(n, dtype=np.int32), block=block, profile=profile
+        )
         if (reference != check).nnz:
             raise ValueError("Profile mismatch")
         del check
-        profile.update(
-            vertices=n,
-            pairs=reference.nnz,
-            edges=sum(m.nnz for m in csr.values()),
-            productive=int(productive),
-        )
-        profiles = directory / "profiles.json"
-        previous = json.loads(profiles.read_text()) if profiles.exists() else {}
-        previous[f"{name} Q{q}"] = profile
-        tmp = profiles.with_suffix(".tmp")
-        tmp.write_text(json.dumps(previous, indent=2, default=int))
-        tmp.replace(profiles)
-    formats = ("csr", "csc")
-    all_times = {
-        fmt: measure(
+    profile.update(
+        vertices=n,
+        pairs=reference.nnz,
+        edges=edges,
+        productive=int(productive),
+        block=block,
+    )
+    previous[job] = profile
+    tmp = profiles.with_suffix(".tmp")
+    tmp.write_text(json.dumps(previous, indent=2, default=int))
+    tmp.replace(profiles)
+
+    all_times = {}
+    for fmt in FORMATS:
+        graph = prepare(csr, fmt)
+        all_times[fmt] = measure(
             "format",
             "all",
             n,
@@ -167,10 +210,8 @@ def benchmark(directory, name, q, pilot):
             lambda fmt=fmt: tensor(fmt),
             reference,
         )
-        for fmt in formats
-    }
+        del graph
     best = min(all_times, key=all_times.get)
-    complete = reference.asformat(best)
     eligible = np.flatnonzero(
         np.diff(csr["a"].indptr)
         if q == 3
@@ -188,26 +229,39 @@ def benchmark(directory, name, q, pilot):
         return starts, expected
 
     def bfs(fmt, front):
-        return bfs_matrix(dfa, graphs[fmt], n, starts, fmt, front)
+        if fmt in GB:
+            return gb.bfs(dfa, graph, n, starts, front[3:], block)
+        return bfs_matrix(dfa, graph, n, starts, fmt, front, block)
 
     scores = {}
     for k in [max(1, n // 100)] if pilot else [max(1, n // 100), n]:
         starts, expected = inputs("uniform", k, 42)
-        for fmt in formats:
-            for front in formats:
-                value = measure(
-                    "format",
-                    "uniform",
-                    k,
-                    42,
-                    "bfs",
-                    fmt,
-                    front,
-                    lambda fmt=fmt, front=front: bfs(fmt, front),
-                    expected,
-                )
-                scores[fmt, front] = scores.get((fmt, front), 1) * value
+        for fmt, front in LAYOUTS:
+            graph = prepare(csr, fmt)
+            value = measure(
+                "format",
+                "uniform",
+                k,
+                42,
+                "bfs",
+                fmt,
+                front,
+                lambda fmt=fmt, front=front: bfs(fmt, front),
+                expected,
+            )
+            scores[fmt, front] = scores.get((fmt, front), 1) * value
+            del graph
     fmt, front = min(scores, key=scores.get)
+    graph = prepare(csr, fmt)
+    complete = prepare({"result": reference}, best)["result"]
+
+    def filtered(starts):
+        if best in SCIPY:
+            return complete[starts, :]
+        result = gb.empty(len(starts), n, best[3:])
+        result << complete[starts, :]
+        return result
+
     for pop, total in [("uniform", n), ("eligible", len(eligible))]:
 
         def compare(k, pop=pop, total=total):
@@ -223,7 +277,7 @@ def benchmark(directory, name, q, pilot):
                     "filter",
                     best,
                     "-",
-                    lambda starts=starts: complete[starts, :],
+                    lambda starts=starts: filtered(starts),
                     expected,
                 )
                 direct = measure(
