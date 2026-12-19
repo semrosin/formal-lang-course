@@ -12,8 +12,12 @@ def export(base, layout, points, thresholds):
             [
                 task,
                 *[
-                    str(int(frame.winner.str.startswith(k).sum()))
-                    for k in ("CSR", "CSC", "неясно")
+                    str(
+                        int(
+                            frame.winner.str.removeprefix("GB-").str.startswith(k).sum()
+                        )
+                    )
+                    for k in ("CSR", "CSC", "HYPERCSR", "HYPERCSC", "неясно")
                 ],
             ]
         )
@@ -36,7 +40,7 @@ def export(base, layout, points, thresholds):
     ax.spines[["top", "right"]].set_visible(False)
     fig.savefig(base / "ratio.svg")
     plt.close(fig)
-    env = json.loads((base / "results-v2/environment.json").read_text())
+    env = json.loads((base / "results-v3/environment.json").read_text())
     report = {
         "hardware": f"{env['cpu']}, {env['ram'] / 2**30:.1f} ГиБ, SciPy {env['versions']['scipy']}",
         "ready": True,
