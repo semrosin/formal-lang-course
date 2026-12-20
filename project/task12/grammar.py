@@ -1,11 +1,13 @@
 """Compile GraphQuery path expressions to grammars for matrix CFPQ."""
 
 from collections import defaultdict
-from itertools import product
+from itertools import count, product
 
 from pyformlang.cfg import CFG, Production, Terminal, Variable
+from pyformlang.finite_automaton import DeterministicFiniteAutomaton
 from pyformlang.regular_expression import Regex
 
+from project._generated.GraphQueryParser import GraphQueryParser as Parser
 from project._generated.GraphQueryVisitor import GraphQueryVisitor
 from project.task12.checker import TypeChecker, bounds
 
@@ -28,8 +30,8 @@ class _LanguageVisitor(GraphQueryVisitor):
         return self.visit(ctx.regexp())
 
 
-class _Regular(_LanguageVisitor):
-    """Build the finite-state operand of an intersection."""
+class RegexBuilder(_LanguageVisitor):
+    """Build a regular query or the regular operand of an intersection."""
 
     def visitSymbol(self, ctx):
         return Regex(ctx.start.text[1])
@@ -42,7 +44,8 @@ class _Regular(_LanguageVisitor):
 
     def visitIntersect(self, ctx):
         left, right = (self.visit(e).to_epsilon_nfa() for e in ctx.regexp())
-        return left.get_intersection(right).to_regex()
+        # Reduce the product before state elimination in pyformlang's to_regex.
+        return left.get_intersection(right).minimize().to_regex()
 
     def visitRepeat(self, ctx):
         item = self.visit(ctx.regexp())
@@ -58,79 +61,89 @@ class _Regular(_LanguageVisitor):
 
 
 class GrammarBuilder(_LanguageVisitor):
-    def __init__(self, checker):
+    """Compile recursive definitions and their regular constraints into a CFG."""
+
+    def __init__(self, checker: TypeChecker):
         super().__init__(checker)
-        self.variables = {}
-        self.rules = defaultdict(list)
-        self.filters = {}
+        self.filters: dict[Variable, DeterministicFiniteAutomaton] = {}
+        self.rules: list[Production] = []
+        self.bindings: dict[Parser.BindContext, Variable] = {}
+        self.variables = (Variable(f"V{i}") for i in count())
 
-    def visit(self, ctx):
-        # Allocate the nonterminal before descending into recursive references.
-        if ctx not in self.variables:
-            head = self.variables[ctx] = Variable(f"V{len(self.variables)}")
-            self.rules[head].extend(super().visit(ctx))
-        return self.variables[ctx]
-
-    def build(self, expr):
+    def build(self, expr) -> CFG:
         start = self.visit(expr)
         if self.filters:
-            return self.intersect(start)
-        return CFG(
-            start_symbol=start,
-            productions=[
-                Production(head, body)
-                for head, bodies in self.rules.items()
-                for body in bodies
-            ],
-        )
+            return self._apply_intersections(start)
+        return CFG(start_symbol=start, productions=self.rules)
 
-    def visitReference(self, ctx):
-        return [(super().visitReference(ctx),)]
+    def visitReference(self, ctx) -> Variable:
+        binding = self.checker.references[ctx.start]
+        if binding not in self.bindings:
+            # Register the head before visiting a possibly recursive definition.
+            head = self.bindings[binding] = next(self.variables)
+            body = self.visit(binding.expr())
+            self.rules.append(Production(head, [body]))
+        return self.bindings[binding]
 
-    def visitGroup(self, ctx):
-        return [(super().visitGroup(ctx),)]
+    def visitSymbol(self, ctx) -> Variable:
+        head = next(self.variables)
+        self.rules.append(Production(head, [Terminal(ctx.start.text[1])]))
+        return head
 
-    def visitSymbol(self, ctx):
-        return [(Terminal(ctx.start.text[1]),)]
+    def visitConcat(self, ctx) -> Variable:
+        head = next(self.variables)
+        body = [self.visit(expr) for expr in ctx.regexp()]
+        self.rules.append(Production(head, body))
+        return head
 
-    def visitConcat(self, ctx):
-        return [tuple(self.visit(e) for e in ctx.regexp())]
+    def visitUnion(self, ctx) -> Variable:
+        head = next(self.variables)
+        for expr in ctx.regexp():
+            self.rules.append(Production(head, [self.visit(expr)]))
+        return head
 
-    def visitUnion(self, ctx):
-        return [(self.visit(e),) for e in ctx.regexp()]
-
-    def visitRepeat(self, ctx):
+    def visitRepeat(self, ctx) -> Variable:
         item = self.visit(ctx.regexp())
         low, high = bounds(ctx.repeat_range())
-        head = self.variables[ctx]
-        # A chain of binary rules avoids expanding all nullable combinations.
-        tail = head
-        for i in range(high if high is not None else low):
+        head = tail = next(self.variables)
+
+        for i in range(low if high is None else high):
             if i >= low:
-                self.rules[tail].append(())
-            next_tail = Variable(f"{head}_{i}")
-            self.rules[tail].append((item, next_tail))
-            tail = next_tail
-        self.rules[tail].append(())
+                self.rules.append(Production(tail, []))
+            successor = next(self.variables)
+            self.rules.append(Production(tail, [item, successor]))
+            tail = successor
+        self.rules.append(Production(tail, []))
+
         if high is None:
-            self.rules[tail].append((item, tail))
-        return []
+            self.rules.append(Production(tail, [item, tail]))
+        return head
 
-    def visitIntersect(self, ctx):
+    def visitIntersect(self, ctx) -> Variable:
         left, right = self.checker.intersections[ctx]
-        regex = _Regular(self.checker).visit(right)
-        self.filters[self.variables[ctx]] = regex.to_epsilon_nfa().minimize()
-        return [(self.visit(left),)]
+        head = next(self.variables)
+        regex = RegexBuilder(self.checker).visit(right)
+        self.filters[head] = regex.to_epsilon_nfa().minimize()
+        self.rules.append(Production(head, [self.visit(left)]))
+        return head
 
-    def intersect(self, start):
-        """A constrained nonterminal must take each DFA from p to q on the same word."""
+    def _apply_intersections(self, start: Variable) -> CFG:
+        """Each (filter, p, q) requires the same word to take its DFA from p to q."""
+        bodies = defaultdict(list)
+        letters = {}
+        for rule in self.rules:
+            bodies[rule.head].append(rule.body)
+            if rule.body and isinstance(rule.body[0], Terminal):
+                letters[rule.head] = rule.body[0].value
+
         pending = []
         names = {}
 
         def variable(head, constraints):
+            # Recursive calls with the same constraints reuse the same nonterminal.
             key = head, frozenset(constraints)
             if key not in names:
-                names[key] = Variable(f"P{len(names)}")
+                names[key] = next(self.variables)
                 pending.append(key)
             return names[key]
 
@@ -139,23 +152,23 @@ class GrammarBuilder(_LanguageVisitor):
         while pending:
             head, constraints = pending.pop()
             lhs = names[head, constraints]
-            # A deterministic run from one state cannot end in two states.
+            # One DFA cannot reach two different states from p on the same word.
             if len({(f, p) for f, p, _ in constraints}) < len(constraints):
                 continue
-            for body in self.rules[head]:
+
+            for body in bodies[head]:
                 if head in self.filters:
                     dfa = self.filters[head]
-                    for q in dfa.final_states:
-                        extra = (head, dfa.start_state, q)
-                        productions.append(
-                            Production(lhs, [variable(body[0], constraints | {extra})])
-                        )
+                    for final in dfa.final_states:
+                        run = (head, dfa.start_state, final)
+                        child = variable(body[0], constraints | {run})
+                        productions.append(Production(lhs, [child]))
                 elif not body:
                     if all(p == q for _, p, q in constraints):
                         productions.append(Production(lhs, []))
-                elif isinstance(body[0], Terminal):
+                elif head in letters:
                     if all(
-                        q in self.filters[f](p, body[0].value)
+                        q in self.filters[f](p, letters[head])
                         for f, p, q in constraints
                     ):
                         productions.append(Production(lhs, body))
@@ -165,10 +178,15 @@ class GrammarBuilder(_LanguageVisitor):
                     )
                 else:
                     # Split each run at the boundary between the two subwords.
-                    runs = tuple(constraints)
-                    for mids in product(*(self.filters[f].states for f, _, _ in runs)):
-                        left = [(f, p, m) for (f, p, _), m in zip(runs, mids)]
-                        right = [(f, m, q) for (f, _, q), m in zip(runs, mids)]
+                    # A literal prefix already determines the intermediate state.
+                    prefix = letters.get(body[0])
+                    states = [
+                        self.filters[f](p, prefix) if prefix else self.filters[f].states
+                        for f, p, _ in constraints
+                    ]
+                    for mids in product(*states):
+                        left = [(f, p, m) for (f, p, _), m in zip(constraints, mids)]
+                        right = [(f, m, q) for (f, _, q), m in zip(constraints, mids)]
                         productions.append(
                             Production(
                                 lhs, [variable(body[0], left), variable(body[1], right)]
