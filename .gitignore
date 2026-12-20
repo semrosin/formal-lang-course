@@ -158,3 +158,12 @@ _minted-presentation/
 /experiments/task5/pilot-v2/
 /experiments/task5/results-v3/
 /experiments/task5/pilot-v3/
+
+/experiments/task5/results-v4/
+/experiments/task5/pilot-v4/
+/experiments/task5/frequency-local.csv
+
+/experiments/task5/results-v5/
+/experiments/task5/pilot-v5/
+/experiments/task5/closure-local.csv
+!/experiments/task5/archive-pilot-v5/run.log
