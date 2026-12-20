@@ -6,27 +6,30 @@ prog: stmt* END_MARKER? EOF;
 stmt: bind | add | remove | declare;
 declare: 'let' VAR 'is' 'graph';
 bind: 'let' VAR '=' expr;
-remove: 'remove' ('vertex' | 'edge' | 'vertices') expr 'from' VAR;
-add: 'add' ('vertex' | 'edge') expr 'to' VAR;
+remove: 'remove' kind=('vertex' | 'edge' | 'vertices') expr 'from' VAR;
+add: 'add' kind=('vertex' | 'edge') expr 'to' VAR;
 
-expr: NUM | CHAR | VAR | edge_expr | set_expr | regexp | select;
+expr: number | character | variable | edge_expr | set_expr | regexp | select;
+number: NUM;
+character: CHAR;
+variable: VAR;
 set_expr: '[' expr (',' expr)* ']';
 edge_expr: '(' expr ',' expr ',' expr ')';
 
 regexp
-    : CHAR
-    | VAR
-    | '(' regexp ')'
-    | regexp '|' regexp
-    | regexp '^' repeat_range
-    | regexp '.' regexp
-    | regexp '&' regexp
+    : CHAR                          # symbol
+    | VAR                           # reference
+    | '(' regexp ')'                # group
+    | regexp '^' repeat_range       # repeat
+    | regexp '.' regexp             # concat
+    | regexp '&' regexp             # intersect
+    | regexp '|' regexp             # union
     ;
 
-repeat_range: '[' NUM '..' NUM? ']';
+repeat_range: '[' low=NUM (dots='..' high=NUM?)? ']';
 
-select: v_filter? v_filter? 'return' VAR (',' VAR)?
-        'where' VAR 'reachable' 'from' VAR 'in' VAR 'by' expr;
+select: v_filter? v_filter? 'return' result+=VAR (',' result+=VAR)?
+        'where' target=VAR 'reachable' 'from' source=VAR 'in' graph=VAR 'by' expr;
 v_filter: 'for' VAR 'in' expr;
 
 END_MARKER: '<EOF>';

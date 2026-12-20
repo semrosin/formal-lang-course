@@ -6,12 +6,22 @@ from project._generated.GraphQueryLexer import GraphQueryLexer
 from project._generated.GraphQueryParser import GraphQueryParser
 
 
-class _SyntaxErrors(ErrorListener):
-    def __init__(self):
-        self.found = False
+def format_error(program: str, line: int, column: int, message: str) -> str:
+    source = program.split("\n")[line - 1].removesuffix("\r")
+    indent = " " * len(source[:column].expandtabs())
+    return (
+        f"Line {line}, column {column + 1}: {message}\n{source.expandtabs()}\n{indent}^"
+    )
 
-    def syntaxError(self, *_):
-        self.found = True
+
+class _SyntaxErrors(ErrorListener):
+    def __init__(self, program: str):
+        self.program = program
+        self.message = None
+
+    def syntaxError(self, recognizer, symbol, line, column, msg, exc):
+        if self.message is None:
+            self.message = format_error(self.program, line, column, msg)
 
 
 class _NodeCounter(ParseTreeListener):
@@ -45,7 +55,7 @@ class _SourceWriter(ParseTreeListener):
 
 
 def program_to_tree(program: str) -> tuple[ParserRuleContext, bool]:
-    errors = _SyntaxErrors()
+    errors = _SyntaxErrors(program)
     lexer = GraphQueryLexer(InputStream(program))
     parser = GraphQueryParser(CommonTokenStream(lexer))
     for recognizer in (lexer, parser):
@@ -53,7 +63,8 @@ def program_to_tree(program: str) -> tuple[ParserRuleContext, bool]:
         recognizer.addErrorListener(errors)
 
     tree = parser.prog()
-    return tree, not errors.found
+    tree.syntax_error = errors.message
+    return tree, errors.message is None
 
 
 def nodes_count(tree: ParserRuleContext) -> int:
