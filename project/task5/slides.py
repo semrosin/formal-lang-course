@@ -6,21 +6,28 @@ import matplotlib.pyplot as plt
 
 
 def export(base, layout, points, thresholds, data):
-    counts = []
-    for task, frame in layout.groupby("task"):
-        counts.append(
-            [
-                task,
-                *[
-                    str(
-                        int(
-                            frame.winner.str.removeprefix("GB-").str.startswith(k).sum()
-                        )
-                    )
-                    for k in ("CSR", "CSC", "HYPERCSR", "HYPERCSC", "неясно")
-                ],
-            ]
-        )
+    counts = {}
+    for library, group in layout.groupby("library"):
+        rows = []
+        for task in ("Все пары", "MS-BFS 1%", "MS-BFS 100%"):
+            frame = group[group.task == task]
+            leaders = frame.loc[frame.winner != "неясно", "winner"].value_counts()
+            best = "нет"
+            if len(leaders):
+                best = (
+                    leaders.index[0]
+                    if (leaders == leaders.max()).sum() == 1
+                    else "ничья"
+                )
+            rows.append(
+                [
+                    task,
+                    best,
+                    int(leaders.max()) if len(leaders) else 0,
+                    int((frame.winner == "неясно").sum()),
+                ]
+            )
+        counts[library] = rows
     transitions = thresholds[thresholds.interval.str.contains("–")]
     plot_example(base, points)
     env = json.loads((data / "environment.json").read_text())
@@ -51,11 +58,8 @@ def plot_example(base, points):
         ax.set(
             xlabel="Число стартовых вершин, тыс.",
             ylabel="Отношение времён",
-            ylim=(-0.05, 2.4),
+            yscale="log",
         )
-        ax.set_yticks([0, 0.5, 1, 1.5, 2], ["0", "0,5", "1", "1,5", "2"])
-        ax.text(1, 1.75, "Быстрее расчёт всех пар", color="#333333")
-        ax.text(17, 0.45, "Быстрее MS-BFS", color="#333333")
         ax.spines[["top", "right"]].set_visible(False)
         fig.savefig(base / "ratio.svg", metadata={"Date": None})
         plt.close(fig)
