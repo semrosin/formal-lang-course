@@ -51,6 +51,7 @@ def bounds(ctx: Parser.Repeat_rangeContext) -> tuple[int, int | None]:
 class TypeChecker(GraphQueryVisitor):
     def __init__(self):
         self.types: dict[Binding, QueryType] = {}
+        self.path_types: dict[Parser.SelectContext, QueryType] = {}
         self.references: dict[Token, Binding] = {}
         self.definitions: dict[str, list[Binding]] = defaultdict(list)
         self.active: set[Parser.BindContext] = set()
@@ -201,5 +202,5 @@ class TypeChecker(GraphQueryVisitor):
         for token in ctx.result:
             if token.text not in names:
                 fail(token, f"Unknown result vertex '{token.text}'")
-        self.as_language_type(ctx.expr(), self.visit(ctx.expr()))
+        self.path_types[ctx] = self.as_language_type(ctx.expr(), self.visit(ctx.expr()))
         return QueryType.PAIRS if len(ctx.result) == 2 else QueryType.VERTICES

@@ -4,8 +4,9 @@ from networkx import MultiDiGraph
 
 from project._generated.GraphQueryVisitor import GraphQueryVisitor
 from project.matrix_cfpq import matrix_based_cfpq
+from project.msbfs_rpq import ms_bfs_based_rpq
 from project.task12.checker import GraphItem, QueryType, TypeChecker
-from project.task12.grammar import GrammarBuilder
+from project.task12.grammar import GrammarBuilder, RegexBuilder
 
 Results = dict[str, set[int] | set[tuple[int, int]]]
 
@@ -83,8 +84,15 @@ class Interpreter(GraphQueryVisitor):
 
         if any(not nodes for nodes in filters.values()):
             return set()
-        cfg = GrammarBuilder(self.checker).build(ctx.expr())
-        pairs = matrix_based_cfpq(cfg, graph, filters.get(source), filters.get(target))
+        starts = filters.get(source, set())
+        finals = filters.get(target, set())
+        if self.checker.path_types[ctx] is QueryType.FA:
+            regex = RegexBuilder(self.checker).visit(ctx.expr())
+            pairs = ms_bfs_based_rpq(str(regex), graph, starts, finals)
+        else:
+            cfg = GrammarBuilder(self.checker).build(ctx.expr())
+            pairs = matrix_based_cfpq(cfg, graph, starts, finals)
+
         if source == target:
             pairs = {(a, b) for a, b in pairs if a == b}
         if len(ctx.result) == 1:
