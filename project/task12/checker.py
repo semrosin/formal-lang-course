@@ -9,6 +9,7 @@ from antlr4 import Token
 
 from project._generated.GraphQueryParser import GraphQueryParser as Parser
 from project._generated.GraphQueryVisitor import GraphQueryVisitor
+from project.task11 import format_error
 
 
 class QueryType(Enum):
@@ -30,15 +31,17 @@ class GraphItem(Enum):
 
 LANGUAGES = {QueryType.CHAR, QueryType.FA, QueryType.RSM}
 GRAPH_ITEM_TYPES = {
-    GraphItem.VERTEX: QueryType.INT,
-    GraphItem.VERTICES: QueryType.VERTICES,
-    GraphItem.EDGE: QueryType.EDGE,
+    GraphItem.VERTEX: (QueryType.INT, "Vertex ID must be an integer"),
+    GraphItem.VERTICES: (QueryType.VERTICES, "Vertex set must be a set of integers"),
+    GraphItem.EDGE: (QueryType.EDGE, "Expected an edge (source, label, target)"),
 }
 Binding = Parser.BindContext | Parser.DeclareContext
 
 
 def fail(token: Token, message: str) -> NoReturn:
-    raise TypeError(f"Line {token.line}, column {token.column + 1}: {message}")
+    raise TypeError(
+        format_error(str(token.getInputStream()), token.line, token.column, message)
+    )
 
 
 def bounds(ctx: Parser.Repeat_rangeContext) -> tuple[int, int | None]:
@@ -113,10 +116,10 @@ class TypeChecker(GraphQueryVisitor):
         self.references[token] = binding
         return kind
 
-    def expect(self, ctx, expected: QueryType):
+    def expect(self, ctx, expected: QueryType, message: str):
         actual = self.visit(ctx)
         if actual != expected:
-            fail(ctx.start, f"Expected {expected.value}, got {actual.value}")
+            fail(ctx.start, f"{message}, got {actual.value}")
 
     def require_graph(self, token: Token) -> None:
         if self.resolve(token) != QueryType.GRAPH:
@@ -124,7 +127,7 @@ class TypeChecker(GraphQueryVisitor):
 
     def visitAdd(self, ctx):
         self.require_graph(ctx.VAR().symbol)
-        self.expect(ctx.expr(), GRAPH_ITEM_TYPES[GraphItem(ctx.kind.text)])
+        self.expect(ctx.expr(), *GRAPH_ITEM_TYPES[GraphItem(ctx.kind.text)])
 
     visitRemove = visitAdd
 
@@ -138,15 +141,15 @@ class TypeChecker(GraphQueryVisitor):
         return self.resolve(ctx.start)
 
     def visitEdge_expr(self, ctx):
-        for expr, kind in zip(
-            ctx.expr(), (QueryType.INT, QueryType.CHAR, QueryType.INT)
-        ):
-            self.expect(expr, kind)
+        source, label, target = ctx.expr()
+        self.expect(source, QueryType.INT, "Source vertex ID must be an integer")
+        self.expect(label, QueryType.CHAR, "Edge label must be a character")
+        self.expect(target, QueryType.INT, "Target vertex ID must be an integer")
         return QueryType.EDGE
 
     def visitSet_expr(self, ctx):
         for expr in ctx.expr():
-            self.expect(expr, QueryType.INT)
+            self.expect(expr, QueryType.INT, "Vertex ID must be an integer")
         return QueryType.VERTICES
 
     def as_language_type(self, ctx, kind: QueryType) -> QueryType:
@@ -166,7 +169,10 @@ class TypeChecker(GraphQueryVisitor):
     def visitRepeat(self, ctx):
         low, high = bounds(ctx.repeat_range())
         if high is not None and high < low:
-            fail(ctx.repeat_range().start, "Upper bound is below the lower bound")
+            fail(
+                ctx.repeat_range().high,
+                f"Invalid range [{low}..{high}]. The upper bound cannot be smaller than the lower bound.",
+            )
         return self.visit(ctx.regexp())
 
     def visitUnion(self, ctx):
@@ -187,7 +193,9 @@ class TypeChecker(GraphQueryVisitor):
         return QueryType.RSM if QueryType.RSM in (first, second) else QueryType.FA
 
     def visitV_filter(self, ctx):
-        self.expect(ctx.expr(), QueryType.VERTICES)
+        self.expect(
+            ctx.expr(), QueryType.VERTICES, "Vertex filter must be a set of integers"
+        )
         return ctx.VAR().getText()
 
     def visitSelect(self, ctx):
@@ -196,8 +204,10 @@ class TypeChecker(GraphQueryVisitor):
         seen = set()
         for f in ctx.v_filter():
             name = self.visit(f)
-            if name not in names or name in seen:
-                fail(f.start, f"Unknown or repeated vertex filter '{name}'")
+            if name not in names:
+                fail(f.VAR().symbol, f"Unknown vertex '{name}' in filter")
+            if name in seen:
+                fail(f.VAR().symbol, f"Vertex '{name}' already has a filter")
             seen.add(name)
         for token in ctx.result:
             if token.text not in names:

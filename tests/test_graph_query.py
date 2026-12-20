@@ -59,8 +59,19 @@ def test_invalid_query(statement):
 
 def test_syntax_error():
     assert not typing_program("let x = @")
-    with pytest.raises(SyntaxError, match="Line 1, column"):
+    with pytest.raises(SyntaxError, match="Line 1, column 9") as error:
         exec_program("let x = @")
+    assert str(error.value).endswith("let x = @\n        ^")
+
+
+def test_type_error_points_to_the_invalid_argument():
+    with pytest.raises(TypeError) as error:
+        exec_program('let g is graph\nadd vertex "a" to g')
+    assert str(error.value) == (
+        "Line 2, column 12: Vertex ID must be an integer, got char\n"
+        'add vertex "a" to g\n'
+        "           ^"
+    )
 
 
 def test_regular_repetition_and_precedence():
