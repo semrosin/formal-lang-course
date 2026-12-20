@@ -2,7 +2,7 @@
 
 import numpy as np
 from networkx import MultiDiGraph
-from scipy.sparse import csr_matrix, vstack
+from scipy.sparse import csr_matrix
 
 from project.adjacency_matrix_fa import AdjacencyMatrixFA
 from project.task2 import graph_to_nfa, regex_to_dfa
@@ -32,20 +32,6 @@ def ms_bfs_based_rpq(
     }
 
 
-def block_size(n, count, edges, states, available):
-    """Estimate a source budget from sparse storage and the available RAM.
-
-    Reserve space for column pointers and multiplication workspaces. Allow
-    multiple copies of the frontier per state. This is a heuristic, not a
-    bound on the size of the reachability relation.
-    """
-    average = max(1, (edges + max(n, 1) - 1) // max(n, 1))
-    workspace = 24 * n
-    budget = max(0, available - workspace)
-    per_source = 32 + states * (16 + 24 * average)
-    return max(1, min(count, max(65536, budget // per_source)))
-
-
 def transitions(dfa, matrices):
     return [
         (u, v, label)
@@ -55,42 +41,13 @@ def transitions(dfa, matrices):
     ]
 
 
-def bfs_matrix(
-    dfa, matrices, n, starts, fmt="csr", front_fmt="csr", block=None, profile=None
-):
+def bfs_matrix(dfa, matrices, n, starts, fmt="csr", front_fmt="csr", profile=None):
     """Use one work format. Convert a mixed input only once per query."""
-    if block is None:
-        # Keep psutil optional for course tasks outside the experiments.
-        try:
-            import psutil
-
-            budget = psutil.virtual_memory().available // 2
-        except ImportError:
-            budget = 512 * 2**20
-        block = block_size(
-            n,
-            len(starts),
-            sum(m.nnz for m in matrices.values()),
-            dfa.states_count,
-            budget,
-        )
-    if block < 1:
-        raise ValueError("Block size must be positive")
     steps = transitions(dfa, matrices)
     work = {
         label: matrices[label].asformat(front_fmt) for label in {s[2] for s in steps}
     }
-    if len(starts) <= block:
-        return _walk(dfa, steps, work, n, starts, front_fmt, profile)
-    return vstack(
-        [
-            _walk(
-                dfa, steps, work, n, starts[i : i + block], front_fmt, profile
-            ).tocsr()
-            for i in range(0, len(starts), block)
-        ],
-        format="csr",
-    ).asformat(front_fmt)
+    return _walk(dfa, steps, work, n, starts, front_fmt, profile)
 
 
 def _walk(dfa, steps, work, n, starts, fmt, profile):

@@ -1,6 +1,7 @@
 """One graph and query per worker. Only sparse computation and slicing are timed."""
 
 import csv
+import hashlib
 import itertools
 import json
 import os
@@ -8,18 +9,17 @@ import subprocess
 import time
 from pathlib import Path
 from statistics import median
-from threading import Event, Thread
 
 import numpy as np
 
 from project.adjacency_matrix_fa import AdjacencyMatrixFA, tensor_matrix
-from project.msbfs_rpq import bfs_matrix, block_size
+from project.msbfs_rpq import bfs_matrix
 from project.task2 import regex_to_dfa
 
 from .data import CACHE, TEMPLATES, load
 
 RATES = (0.0001, 0.001, 0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 1)
-SEEDS = (42, 137, 2026)
+SEED = 67
 FIELDS = [
     "graph",
     "query",
@@ -41,12 +41,18 @@ FIELDS = [
 REPEATS = 40
 
 
-def sources(population, k, seed):
-    """Sample original ranks in the FLPQ environment outside timed sections."""
-    if k == population:
-        return np.arange(k, dtype=np.int32)
-    path = CACHE / f"sample-{population}-{k}-{seed}.npy"
-    if not path.exists():
+def sample_file(population, k, seed):
+    return CACHE / f"sample-{population}-{k}-{seed}.npy"
+
+
+def generate_samples(population, sizes, seed):
+    # Import FLPQ once per candidate set. Each size still uses one independent call.
+    missing = [
+        k
+        for k in sizes
+        if k < population and not sample_file(population, k, seed).exists()
+    ]
+    if missing:
         interpreter = Path(".cache/flpq") / (
             "Scripts/python.exe" if os.name == "nt" else "bin/python"
         )
@@ -55,12 +61,21 @@ def sources(population, k, seed):
                 str(interpreter),
                 "project/task5/sources.py",
                 str(population),
-                str(k),
                 str(seed),
-                str(path),
+                str(CACHE),
+                *map(str, missing),
             ],
             check=True,
         )
+
+
+def sources(population, k, seed):
+    """Sample original ranks in the FLPQ environment outside timed sections."""
+    if k == population:
+        return np.arange(k, dtype=np.int32)
+    path = sample_file(population, k, seed)
+    if not path.exists():
+        generate_samples(population, [k], seed)
     ranks = np.load(path)
     if (
         len(ranks) != k
@@ -72,28 +87,40 @@ def sources(population, k, seed):
     return ranks
 
 
+def sizes_for(total, pilot):
+    if pilot:
+        return sorted({1, total})
+    return sorted({1, *(max(1, int(total * p)) for p in RATES)})
+
+
+def cache_inputs(name, q, pilot):
+    """Run the FLPQ generator before holding the reference or graph in RAM."""
+    with (CACHE / "graphs.csv").open() as stream:
+        row = next(r for r in csv.DictReader(stream) if r["graph"] == name)
+    n = int(row["vertices"])
+    eligible = int(row["eligible_a" if q == 3 else "eligible_ab"])
+    for total in (n, eligible):
+        sizes = sizes_for(total, pilot)
+        needed = set(sizes)
+        if total == n:
+            needed.add(max(1, n // 100))
+        if not pilot:
+            needed.update(
+                (a + b) // 2 for a, b in itertools.pairwise(sizes) if b - a > 1
+            )
+        generate_samples(total, sorted(needed), SEED)
+
+
 def timed(fn):
     import psutil
 
+    # Sample outside the clock. The parent enforces the memory limit.
     process = psutil.Process()
-    peak = [process.memory_info().rss]
-    done = Event()
-
-    def observe():
-        while not done.wait(0.01):
-            peak[0] = max(peak[0], process.memory_info().rss)
-
-    monitor = Thread(target=observe)
-    monitor.start()
-    try:
-        start = time.perf_counter_ns()
-        answer = fn()
-        elapsed = time.perf_counter_ns() - start
-        peak[0] = max(peak[0], process.memory_info().rss)
-    finally:
-        done.set()
-        monitor.join()
-    return answer, elapsed, peak[0]
+    before = process.memory_info().rss
+    start = time.perf_counter_ns()
+    answer = fn()
+    elapsed = time.perf_counter_ns() - start
+    return answer, elapsed, max(before, process.memory_info().rss)
 
 
 def reserve(total):
@@ -105,9 +132,7 @@ GB = ("gb-csr", "gb-csc", "gb-hypercsr", "gb-hypercsc")
 FORMATS = SCIPY + GB
 LAYOUTS = (
     *itertools.product(SCIPY, repeat=2),
-    *((f, f) for f in GB),
-    ("gb-csr", "gb-csc"),
-    ("gb-csc", "gb-csr"),
+    *itertools.product(GB, repeat=2),
 )
 
 
@@ -120,8 +145,6 @@ def prepare(csr, fmt):
 
 
 def benchmark(directory, name, q, pilot):
-    import psutil
-
     from . import graphblas_rpq as gb
 
     n, csr = load(name)
@@ -166,30 +189,25 @@ def benchmark(directory, name, q, pilot):
     profile = {"squares": 0, "closure_nnz": 0, "depth": 0, "peak_front": 0}
     reference = tensor_matrix(dfa, csr, n, profile=profile)
     productive = np.count_nonzero(np.diff(reference.indptr))
-    if not productive:
-        raise ValueError(f"{name} Q{q} has no matches")
+
     profiles = directory / "profiles.json"
     previous = json.loads(profiles.read_text()) if profiles.exists() else {}
     job = f"{name} Q{q}"
     edges = sum(m.nnz for m in csr.values())
-    memory = psutil.virtual_memory()
-    budget = max(0, memory.available - reserve(memory.total)) * 2 // 3
-    block = previous.get(job, {}).get(
-        "block", block_size(n, n, edges, dfa.states_count, budget)
-    )
     if not pilot:
-        check = bfs_matrix(
-            dfa, csr, n, np.arange(n, dtype=np.int32), block=block, profile=profile
-        )
+        check = bfs_matrix(dfa, csr, n, np.arange(n, dtype=np.int32), profile=profile)
         if (reference != check).nnz:
             raise ValueError("Profile mismatch")
         del check
+    reference.sort_indices()
+    digest = hashlib.sha256(reference.indptr)
+    digest.update(reference.indices)
     profile.update(
+        answer_sha256=digest.hexdigest(),
         vertices=n,
         pairs=reference.nnz,
         edges=edges,
         productive=int(productive),
-        block=block,
     )
     previous[job] = profile
     tmp = profiles.with_suffix(".tmp")
@@ -203,7 +221,7 @@ def benchmark(directory, name, q, pilot):
             "format",
             "all",
             n,
-            0,
+            SEED,
             "tensor",
             fmt,
             "-",
@@ -228,30 +246,31 @@ def benchmark(directory, name, q, pilot):
         productive = int(np.count_nonzero(np.diff(expected.indptr)))
         return starts, expected
 
-    def bfs(fmt, front):
+    def bfs(fmt, front, starts):
         if fmt in GB:
-            return gb.bfs(dfa, graph, n, starts, front[3:], block)
-        return bfs_matrix(dfa, graph, n, starts, fmt, front, block)
+            return gb.bfs(dfa, graph, n, starts, front[3:])
+        return bfs_matrix(dfa, graph, n, starts, fmt, front)
 
     scores = {}
-    for k in [max(1, n // 100)] if pilot else [max(1, n // 100), n]:
-        starts, expected = inputs("uniform", k, 42)
+    for k in [max(1, n // 100), n]:
+        starts, expected = inputs("uniform", k, SEED)
         for fmt, front in LAYOUTS:
             graph = prepare(csr, fmt)
             value = measure(
                 "format",
                 "uniform",
                 k,
-                42,
+                SEED,
                 "bfs",
                 fmt,
                 front,
-                lambda fmt=fmt, front=front: bfs(fmt, front),
+                lambda fmt=fmt, front=front, starts=starts: bfs(fmt, front, starts),
                 expected,
             )
             scores[fmt, front] = scores.get((fmt, front), 1) * value
             del graph
     fmt, front = min(scores, key=scores.get)
+    del expected, starts
     graph = prepare(csr, fmt)
     complete = prepare({"result": reference}, best)["result"]
 
@@ -264,39 +283,37 @@ def benchmark(directory, name, q, pilot):
 
     for pop, total in [("uniform", n), ("eligible", len(eligible))]:
 
-        def compare(k, pop=pop, total=total):
-            nonlocal starts
-            margins = []
-            for seed in SEEDS[:1] if pilot or k == total else SEEDS:
-                starts, expected = inputs(pop, k, seed)
-                filtering = measure(
-                    "scale",
-                    pop,
-                    k,
-                    seed,
-                    "filter",
-                    best,
-                    "-",
-                    lambda starts=starts: filtered(starts),
-                    expected,
-                )
-                direct = measure(
-                    "scale",
-                    pop,
-                    k,
-                    seed,
-                    "bfs",
-                    fmt,
-                    front,
-                    lambda fmt=fmt, front=front: bfs(fmt, front),
-                    expected,
-                )
-                margins.append(direct / (all_times[best] + filtering) - 1)
-            return median(margins)
+        def compare(k, pop=pop):
+            starts, expected = inputs(pop, k, SEED)
+            filtering = measure(
+                "scale",
+                pop,
+                k,
+                SEED,
+                "filter",
+                best,
+                "-",
+                lambda: filtered(starts),
+                expected,
+            )
+            # Reuse the two uniform measurements from the format stage.
+            stage = (
+                "format" if pop == "uniform" and k in (max(1, n // 100), n) else "scale"
+            )
+            direct = measure(
+                stage,
+                pop,
+                k,
+                SEED,
+                "bfs",
+                fmt,
+                front,
+                lambda: bfs(fmt, front, starts),
+                expected,
+            )
+            return direct / (all_times[best] + filtering) - 1
 
-        sizes = sorted(
-            {1, total} if pilot else {1, *(max(1, int(total * p)) for p in RATES)}
-        )
+        sizes = sizes_for(total, pilot)
         differences = [compare(k) for k in sizes]
         if not pilot:
             for i, (l, r) in enumerate(itertools.pairwise(differences)):

@@ -6,7 +6,7 @@ import numpy as np
 from project.msbfs_rpq import transitions
 
 gb.init("suitesparse", blocking=True)
-gb.ss.config["nthreads"] = 1
+gb.ss.config["nthreads"] = 8
 LOR = gb.binary.lor
 PRODUCT = gb.semiring.lor_land
 
@@ -31,18 +31,26 @@ def convert(matrices, fmt):
     }
 
 
-def tensor(dfa, matrices, n, fmt):
+def tensor(dfa, matrices, n, fmt, *, masked=True):
     size = n * dfa.states_count
     closure = empty(size, size, fmt)
     for symbol, step in dfa.matrices.items():
         if symbol in matrices:
             a = gb.io.from_scipy_sparse(step)
             closure(accum=LOR) << a.kronecker(matrices[symbol], gb.binary.land)
-    while True:
-        before = closure.nvals
-        closure(accum=LOR) << closure.mxm(closure, PRODUCT)
-        if closure.nvals == before:
-            break
+    if masked:
+        added = empty(size, size, fmt)
+        while True:
+            added(~closure.S, replace=True) << closure.mxm(closure, PRODUCT)
+            if not added.nvals:
+                break
+            closure(accum=LOR) << added
+    else:
+        while True:
+            before = closure.nvals
+            closure(accum=LOR) << closure.mxm(closure, PRODUCT)
+            if closure.nvals == before:
+                break
     result = empty(n, n, fmt)
     if dfa.start_states & dfa.final_states:
         indices = np.arange(n)
@@ -53,23 +61,9 @@ def tensor(dfa, matrices, n, fmt):
     return result
 
 
-def bfs(dfa, matrices, n, starts, fmt, block):
-    if block < 1:
-        raise ValueError("Block size must be positive")
+def bfs(dfa, matrices, n, starts, fmt):
     steps = transitions(dfa, matrices)
-    if len(starts) <= block:
-        return _walk(dfa, steps, matrices, n, starts, fmt)
-    # Write disjoint row ranges immediately, without retaining N pointers per block.
-    result = empty(len(starts), n, fmt)
-    for offset in range(0, len(starts), block):
-        part = starts[offset : offset + block]
-        result[offset : offset + len(part), :] << _walk(
-            dfa, steps, matrices, n, part, fmt
-        )
-    return result
 
-
-def _walk(dfa, steps, matrices, n, starts, fmt):
     def buffer():
         return empty(len(starts), n, fmt)
 

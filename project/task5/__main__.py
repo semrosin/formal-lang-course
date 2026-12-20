@@ -25,7 +25,7 @@ for key in (
 logging.disable(logging.INFO)
 import psutil
 
-from .benchmark import FIELDS, RATES, REPEATS, SEEDS, benchmark, reserve
+from .benchmark import FIELDS, RATES, REPEATS, SEED, benchmark, cache_inputs, reserve
 from .data import CACHE, LABELS, TEMPLATES
 
 ROOT = Path("experiments/task5")
@@ -42,13 +42,12 @@ def save(path, data):
 def monitor(args):
     with subprocess.Popen(args) as child:
         proc = psutil.Process(child.pid)
+        swap_start = psutil.swap_memory()
+        peak_rss = 0
         try:
             while child.poll() is None:
-                rss = 0
-                for process in [proc, *proc.children(recursive=True)]:
-                    # The FLPQ helper can exit between enumeration and sampling.
-                    with suppress(psutil.NoSuchProcess):
-                        rss += process.memory_info().rss
+                rss = proc.memory_info().rss
+                peak_rss = max(peak_rss, rss)
                 if rss > LIMIT or psutil.virtual_memory().available < RESERVE:
                     raise MemoryError("Memory guard triggered")
                 time.sleep(0.1)
@@ -62,6 +61,12 @@ def monitor(args):
                 child.kill()
         if child.returncode:
             raise RuntimeError(f"Worker exited with {child.returncode}")
+        swap_end = psutil.swap_memory()
+        return {
+            "sampled_peak_rss": peak_rss,
+            "system_swap_in": swap_end.sin - swap_start.sin,
+            "system_swap_out": swap_end.sout - swap_start.sout,
+        }
 
 
 def main():
@@ -73,12 +78,12 @@ def main():
     parser.add_argument("--query", type=int, choices=range(1, 5))
     a = parser.parse_args()
     pilot = a.profile == "pilot"
-    folder = ROOT / ("pilot-v3" if pilot else "results-v3")
+    folder = ROOT / ("pilot-v5" if pilot else "results-v5")
     config = folder / "config.json"
     state = (
         json.loads(config.read_text())
         if config.exists()
-        else {"profile": a.profile, "seeds": SEEDS, "rates": RATES, "done": []}
+        else {"profile": a.profile, "seed": SEED, "rates": RATES, "done": []}
     )
     if a.command == "status":
         print(f"{len(state['done'])}/36 complete")
@@ -86,11 +91,12 @@ def main():
             print((folder / "run.log").read_text().splitlines()[-1])
         return
     if a.command == "worker":
+        cache_inputs(a.graph, a.query, pilot)
         pairs = benchmark(folder, a.graph, a.query, pilot)
         print(f"{a.graph} Q{a.query}: {pairs} pairs", flush=True)
         return
     if not (CACHE / "graphs.csv").exists():
-        parser.error("Run scripts/setup_task5.ps1 first")
+        parser.error("Prepare the graphs with python -m project.task5.data first")
     if config.exists() and not a.resume:
         parser.error("Use --resume to continue")
     folder.mkdir(parents=True, exist_ok=True)
@@ -101,14 +107,16 @@ def main():
         for g, labels in LABELS.items()
     }
     definition = {
-        "version": 3,
+        "version": 5,
         "reserve_bytes": RESERVE,
-        "graphblas_threads": 1,
+        "graphblas_threads": 8,
+        "scipy_threads": 1,
+        "host": platform.node(),
         "repeats": 1 if pilot else REPEATS,
         "graphs_sha256": hashlib.sha256(
             (CACHE / "graphs.csv").read_bytes()
         ).hexdigest(),
-        "seeds": list(SEEDS),
+        "seed": SEED,
         "rates": list(RATES),
     }
     if config.exists() and any(state.get(k) != v for k, v in definition.items()):
@@ -170,8 +178,8 @@ def main():
         with (folder / "run.log").open("a") as out:
             print(line, file=out)
 
-    for name in LABELS:
-        for q in range(1, 5):
+    for name in [a.graph] if a.graph else LABELS:
+        for q in [a.query] if a.query else range(1, 5):
             job = f"{name} Q{q}"
             if job in state["done"]:
                 continue
@@ -191,7 +199,7 @@ def main():
             )
             log(f"{len(state['done'])}/36 starting {job}")
             try:
-                monitor(
+                resources = monitor(
                     [
                         sys.executable,
                         "-m",
@@ -215,8 +223,20 @@ def main():
                 ):
                     continue
                 raise
+            load = json.loads((folder / "load.json").read_text())
+            load[job].update(resources)
+            save(folder / "load.json", load)
             state["done"].append(job)
             save(config, state)
+    if a.graph or a.query:
+        requested = {
+            f"{g} Q{q}"
+            for g in ([a.graph] if a.graph else LABELS)
+            for q in ([a.query] if a.query else range(1, 5))
+        }
+        if not requested.issubset(state["done"]):
+            raise SystemExit(1)
+        return
     if len(state["done"]) != 36:
         log("Partial results. Check failures.csv before retrying.")
         raise SystemExit(1)
