@@ -1,0 +1,17 @@
+{
+  "cpu": "11th Gen Intel(R) Core(TM) i5-11400H @ 2.70GHz",
+  "os": "Linux-5.15.0-164-generic-x86_64-with-glibc2.35",
+  "available_at_start": 5318512640,
+  "ram": 8009445376,
+  "python": "3.12.16 (main, Dec 15 2026, 20:41:48) [Clang 23.1.3 ]",
+  "versions": {
+    "numpy": "1.26.4",
+    "scipy": "1.14.1",
+    "pyformlang": "1.0.7",
+    "cfpq-data": "4.0.3",
+    "psutil": "7.2.2",
+    "python-graphblas": "2026.11.0",
+    "suitesparse-graphblas": "10.5.3.0"
+  },
+  "flpq_data": "6.3.0"
+}
