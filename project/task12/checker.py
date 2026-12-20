@@ -31,9 +31,9 @@ class GraphItem(Enum):
 
 LANGUAGES = {QueryType.CHAR, QueryType.FA, QueryType.RSM}
 GRAPH_ITEM_TYPES = {
-    GraphItem.VERTEX: (QueryType.INT, "Vertex ID must be an integer"),
-    GraphItem.VERTICES: (QueryType.VERTICES, "Vertex set must be a set of integers"),
-    GraphItem.EDGE: (QueryType.EDGE, "Expected an edge (source, label, target)"),
+    GraphItem.VERTEX: QueryType.INT,
+    GraphItem.VERTICES: QueryType.VERTICES,
+    GraphItem.EDGE: QueryType.EDGE,
 }
 Binding = Parser.BindContext | Parser.DeclareContext
 
@@ -116,10 +116,10 @@ class TypeChecker(GraphQueryVisitor):
         self.references[token] = binding
         return kind
 
-    def expect(self, ctx, expected: QueryType, message: str):
+    def expect(self, ctx, expected: QueryType, subject: str):
         actual = self.visit(ctx)
         if actual != expected:
-            fail(ctx.start, f"{message}, got {actual.value}")
+            fail(ctx.start, f"{subject}: expected {expected.value}, got {actual.value}")
 
     def require_graph(self, token: Token) -> None:
         if self.resolve(token) != QueryType.GRAPH:
@@ -127,7 +127,8 @@ class TypeChecker(GraphQueryVisitor):
 
     def visitAdd(self, ctx):
         self.require_graph(ctx.VAR().symbol)
-        self.expect(ctx.expr(), *GRAPH_ITEM_TYPES[GraphItem(ctx.kind.text)])
+        item = GraphItem(ctx.kind.text)
+        self.expect(ctx.expr(), GRAPH_ITEM_TYPES[item], item.value.capitalize())
 
     visitRemove = visitAdd
 
@@ -142,14 +143,14 @@ class TypeChecker(GraphQueryVisitor):
 
     def visitEdge_expr(self, ctx):
         source, label, target = ctx.expr()
-        self.expect(source, QueryType.INT, "Source vertex ID must be an integer")
-        self.expect(label, QueryType.CHAR, "Edge label must be a character")
-        self.expect(target, QueryType.INT, "Target vertex ID must be an integer")
+        self.expect(source, QueryType.INT, "Source vertex")
+        self.expect(label, QueryType.CHAR, "Edge label")
+        self.expect(target, QueryType.INT, "Target vertex")
         return QueryType.EDGE
 
     def visitSet_expr(self, ctx):
         for expr in ctx.expr():
-            self.expect(expr, QueryType.INT, "Vertex ID must be an integer")
+            self.expect(expr, QueryType.INT, "Vertex ID")
         return QueryType.VERTICES
 
     def as_language_type(self, ctx, kind: QueryType) -> QueryType:
@@ -193,9 +194,7 @@ class TypeChecker(GraphQueryVisitor):
         return QueryType.RSM if QueryType.RSM in (first, second) else QueryType.FA
 
     def visitV_filter(self, ctx):
-        self.expect(
-            ctx.expr(), QueryType.VERTICES, "Vertex filter must be a set of integers"
-        )
+        self.expect(ctx.expr(), QueryType.VERTICES, "Vertex filter")
         return ctx.VAR().getText()
 
     def visitSelect(self, ctx):
