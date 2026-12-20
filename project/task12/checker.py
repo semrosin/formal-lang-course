@@ -22,7 +22,18 @@ class QueryType(Enum):
     RSM = "RSM"
 
 
+class GraphItem(Enum):
+    VERTEX = "vertex"
+    VERTICES = "vertices"
+    EDGE = "edge"
+
+
 LANGUAGES = {QueryType.CHAR, QueryType.FA, QueryType.RSM}
+GRAPH_ITEM_TYPES = {
+    GraphItem.VERTEX: QueryType.INT,
+    GraphItem.VERTICES: QueryType.VERTICES,
+    GraphItem.EDGE: QueryType.EDGE,
+}
 Binding = Parser.BindContext | Parser.DeclareContext
 
 
@@ -106,18 +117,13 @@ class TypeChecker(GraphQueryVisitor):
         if actual != expected:
             fail(ctx.start, f"Expected {expected.value}, got {actual.value}")
 
-    def graph(self, token):
+    def require_graph(self, token: Token) -> None:
         if self.resolve(token) != QueryType.GRAPH:
             fail(token, f"'{token.text}' must be a graph")
 
     def visitAdd(self, ctx):
-        self.graph(ctx.VAR().symbol)
-        expected = {
-            "vertex": QueryType.INT,
-            "vertices": QueryType.VERTICES,
-            "edge": QueryType.EDGE,
-        }
-        self.expect(ctx.expr(), expected[ctx.kind.text])
+        self.require_graph(ctx.VAR().symbol)
+        self.expect(ctx.expr(), GRAPH_ITEM_TYPES[GraphItem(ctx.kind.text)])
 
     visitRemove = visitAdd
 
@@ -142,13 +148,13 @@ class TypeChecker(GraphQueryVisitor):
             self.expect(expr, QueryType.INT)
         return QueryType.VERTICES
 
-    def language(self, ctx, kind):
+    def as_language_type(self, ctx, kind: QueryType) -> QueryType:
         if kind not in LANGUAGES:
             fail(ctx.start, f"Expected a path language, got {kind.value}")
         return QueryType.RSM if kind == QueryType.RSM else QueryType.FA
 
     def visitReference(self, ctx):
-        return self.language(ctx, self.resolve(ctx.start))
+        return self.as_language_type(ctx, self.resolve(ctx.start))
 
     def visitSymbol(self, ctx):
         return QueryType.FA
@@ -184,7 +190,7 @@ class TypeChecker(GraphQueryVisitor):
         return ctx.VAR().getText()
 
     def visitSelect(self, ctx):
-        self.graph(ctx.graph)
+        self.require_graph(ctx.graph)
         names = {ctx.source.text, ctx.target.text}
         seen = set()
         for f in ctx.v_filter():
@@ -195,5 +201,5 @@ class TypeChecker(GraphQueryVisitor):
         for token in ctx.result:
             if token.text not in names:
                 fail(token, f"Unknown result vertex '{token.text}'")
-        self.language(ctx.expr(), self.visit(ctx.expr()))
+        self.as_language_type(ctx.expr(), self.visit(ctx.expr()))
         return QueryType.PAIRS if len(ctx.result) == 2 else QueryType.VERTICES

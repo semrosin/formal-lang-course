@@ -4,7 +4,7 @@ from networkx import MultiDiGraph
 
 from project._generated.GraphQueryVisitor import GraphQueryVisitor
 from project.matrix_cfpq import matrix_based_cfpq
-from project.task12.checker import QueryType, TypeChecker
+from project.task12.checker import GraphItem, QueryType, TypeChecker
 from project.task12.grammar import GrammarBuilder
 
 Results = dict[str, set[int] | set[tuple[int, int]]]
@@ -41,6 +41,7 @@ class Interpreter(GraphQueryVisitor):
         return int(ctx.start.text)
 
     def visitCharacter(self, ctx):
+        # The CHAR token includes both quotes, so "a" has its letter at index 1.
         return ctx.start.text[1]
 
     def visitVariable(self, ctx):
@@ -55,7 +56,8 @@ class Interpreter(GraphQueryVisitor):
     def visitAdd(self, ctx):
         graph = self.value(ctx.VAR().symbol)
         value = self.visit(ctx.expr())
-        if ctx.kind.text == "edge":
+        item = GraphItem(ctx.kind.text)
+        if item is GraphItem.EDGE:
             source, label, target = value
             graph.add_edge(source, target, key=label, label=label)
         else:
@@ -64,11 +66,12 @@ class Interpreter(GraphQueryVisitor):
     def visitRemove(self, ctx):
         graph = self.value(ctx.VAR().symbol)
         value = self.visit(ctx.expr())
-        if ctx.kind.text == "edge":
+        item = GraphItem(ctx.kind.text)
+        if item is GraphItem.EDGE:
             source, label, target = value
             graph.remove_edges_from([(source, target, label)])
         else:
-            graph.remove_nodes_from([value] if ctx.kind.text == "vertex" else value)
+            graph.remove_nodes_from([value] if item is GraphItem.VERTEX else value)
 
     def visitV_filter(self, ctx):
         return ctx.VAR().getText(), self.visit(ctx.expr())
@@ -77,8 +80,7 @@ class Interpreter(GraphQueryVisitor):
         graph = self.value(ctx.graph)
         source, target = ctx.source.text, ctx.target.text
         filters = dict(self.visit(f) for f in ctx.v_filter())
-        # Matrix CFPQ uses an empty set to mean all nodes. An explicit empty
-        # filter in GraphQuery instead makes the whole selection empty.
+
         if any(not nodes for nodes in filters.values()):
             return set()
         cfg = GrammarBuilder(self.checker).build(ctx.expr())
@@ -92,4 +94,5 @@ class Interpreter(GraphQueryVisitor):
             return {
                 (a, a) if ctx.result[0].text == source else (b, b) for a, b in pairs
             }
+
         return pairs
