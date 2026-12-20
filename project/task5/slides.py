@@ -5,7 +5,7 @@ import json
 import matplotlib.pyplot as plt
 
 
-def export(base, layout, points, thresholds):
+def export(base, layout, points, thresholds, data):
     counts = []
     for task, frame in layout.groupby("task"):
         counts.append(
@@ -23,7 +23,7 @@ def export(base, layout, points, thresholds):
         )
     transitions = thresholds[thresholds.interval.str.contains("–")]
     plot_example(base, points)
-    env = json.loads((base / "results-v3/environment.json").read_text())
+    env = json.loads((data / "environment.json").read_text())
     report = {
         "hardware": f"{env['cpu']}, {env['ram'] / 2**30:.1f} ГиБ, SciPy {env['versions']['scipy']}",
         "ready": True,
