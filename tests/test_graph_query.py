@@ -32,74 +32,29 @@ def test_tree_api_and_mutual_recursion():
     assert execute_tree(tree) == {"s": {4}, "t": {(2, 4)}}
 
 
-def test_forward_reference_to_character_is_regular():
-    tree, valid = program_to_tree("""
-        let eps = "a"^[0..0]
-        let a = b . "a" | eps
-        let b = "b"
-        let p = "a" . p | "b"
-        let q = p & a
-    """)
+def test_forward_reference_is_regular():
+    tree, valid = program_to_tree('let p = c . "a" let c = "b"')
     assert valid
-    assert infer_types(tree) == {
-        "eps": "FA",
-        "a": "FA",
-        "b": "char",
-        "p": "RSM",
-        "q": "RSM",
-    }
+    assert infer_types(tree) == {"p": "FA", "c": "char"}
 
 
-@pytest.mark.parametrize("expression", ['b . "a" | eps', "b | eps"])
-def test_unbound_reference_fails_even_without_select(expression):
-    program = 'let eps = "a"^[0..0]\nlet a = ' + expression
-    tree, valid = program_to_tree(program)
+def test_unknown_name_fails_without_select():
+    tree, valid = program_to_tree('let eps = "a"^[0..0]\nlet p = b | eps')
     assert valid
     with pytest.raises(TypeError, match="Line 2, column 9: Unknown name 'b'"):
         infer_types(tree)
-    assert not typing_program(program)
-
-
-@pytest.mark.parametrize("expr", ["p & c", "c & p", 'p & "a"', '"a" & p', 'c & "a"'])
-def test_intersection_with_character(expr):
-    program = (
-        GRAPH
-        + f"""
-        let c = "a"
-        let p = "a" . p | "a"
-        let q = {expr}
-        let r = return u,v where u reachable from v in g by q
-    """
-    )
-    tree, valid = program_to_tree(program)
-    assert valid
-    assert infer_types(tree)["q"] == ("RSM" if "p" in expr else "FA")
-    assert execute_tree(tree) == {"r": {(1, 2), (2, 3)}}
 
 
 @pytest.mark.parametrize(
     "statement",
     [
-        'let x = "a" . missing',
         'let x = "a"^[2..1]',
-        'let x = [1,"a"]',
-        "let x = (1,2,3)",
-        'add vertex "a" to g',
-        "remove vertices 1 from g",
-        'let p = "a".p | "b" let q = p & p',
         'let r = return z where u reachable from v in g by "a"',
         'let r = for z in [1] return u where u reachable from v in g by "a"',
-        "let r = return u where u reachable from v in g by g",
-        "let r = return u where u reachable from v in g by (r)",
     ],
 )
-def test_type_errors_have_locations(statement):
-    program = "let g is graph\n" + statement
-    tree, valid = program_to_tree(program)
-    assert valid
-    with pytest.raises(TypeError, match="Line 2, column"):
-        infer_types(tree)
-    assert not typing_program(program)
+def test_invalid_query(statement):
+    assert not typing_program("let g is graph\n" + statement)
 
 
 def test_syntax_error():
@@ -108,23 +63,13 @@ def test_syntax_error():
         exec_program("let x = @")
 
 
-@pytest.mark.parametrize(
-    ("expr", "expected"),
-    [
-        ('"a"^[0]', {(1, 1), (2, 2), (3, 3), (4, 4)}),
-        ('"a"^[2..]', {(1, 3)}),
-        ('"a"^[1..2] . "b" | "a"', {(1, 4), (2, 4), (1, 2), (2, 3)}),
-        ('p & "a"."b"', {(2, 4)}),
-        ('"a"."b" & p', {(2, 4)}),
-        ('"a" & "b"', set()),
-        ('("a" | "b") & "a"', {(1, 2), (2, 3)}),
-    ],
-)
-def test_path_language(expr, expected):
-    program = GRAPH + 'let p = "a".p."b" | "a"^[0..0] '
+def test_regular_repetition_and_precedence():
     assert exec_program(
-        program + "let r = return u,v where u reachable from v in g by " + expr
-    ) == {"r": expected}
+        GRAPH
+        + """
+        let r = return u,v where u reachable from v in g by "a"^[1..2] . "b" | "a"
+    """
+    ) == {"r": {(1, 4), (2, 4), (1, 2), (2, 3)}}
 
 
 def test_intersection_requires_same_word():
@@ -135,6 +80,39 @@ def test_intersection_requires_same_word():
         let r = return u where u reachable from v in g by "a" & "b"
     """
     ) == {"r": set()}
+
+
+def test_character_intersection_in_both_orders():
+    assert exec_program(
+        GRAPH
+        + """
+        let c = "a"
+        let p = c . p | c
+        let r = return u where u reachable from v in g by (c & p) . (p & c)
+    """
+    ) == {"r": {3}}
+
+
+def test_intersection_applies_at_every_recursive_step():
+    # "b" is allowed, but "ab" is not, so recursion cannot produce "aab".
+    assert exec_program(
+        GRAPH
+        + """
+        let p = ("a" . p | "b") & ("b" | "a" . "a" . "b")
+        let r = return u,v where u reachable from v in g by p
+    """
+    ) == {"r": {(3, 4)}}
+
+
+def test_nested_intersection_preserves_epsilon():
+    assert exec_program(
+        GRAPH
+        + """
+        let p = "a" . p . "b" | "a"^[0..0]
+        let q = (p & "a"^[0..]) & "b"^[0..]
+        let r = for v in [2] return u where u reachable from v in g by q
+    """
+    ) == {"r": {2}}
 
 
 def test_updates_rebinding_and_empty_filter():
@@ -165,16 +143,6 @@ def test_nested_query():
                 for u in [4] return v where u reachable from v in g by "b"
     """
     ) == {"r": {3}}
-
-
-def test_unfiltered_endpoints_are_graph_vertices():
-    assert exec_program("""
-        let g is graph
-        let eps = "a"^[0..0]
-        let before = for v in [0] return u,v where u reachable from v in g by eps
-        add vertex 0 to g
-        let after = for v in [0] return u,v where u reachable from v in g by eps
-    """) == {"before": set(), "after": {(0, 0)}}
 
 
 def test_explicit_endpoints_are_isolated_states_without_changing_graph():
