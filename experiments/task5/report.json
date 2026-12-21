@@ -1,1 +1,188 @@
-{"ready": false}
+{
+  "hardware": "11th Gen Intel(R) Core(TM) i5-11400H @ 2.70GHz, 7.5 ГиБ, SciPy 1.14.1",
+  "ready": true,
+  "counts": {
+    "GraphBLAS": [
+      [
+        "Все пары",
+        "HYPERCSC",
+        15,
+        0
+      ],
+      [
+        "MS-BFS 1%",
+        "CSR/HYPERCSR",
+        15,
+        15
+      ],
+      [
+        "MS-BFS 100%",
+        "HYPERCSC/HYPERCSC",
+        9,
+        3
+      ]
+    ],
+    "SciPy": [
+      [
+        "Все пары",
+        "CSC",
+        19,
+        1
+      ],
+      [
+        "MS-BFS 1%",
+        "CSR/CSR",
+        33,
+        1
+      ],
+      [
+        "MS-BFS 100%",
+        "CSR/CSR",
+        31,
+        0
+      ]
+    ]
+  },
+  "confirmed": 14,
+  "eligible": 9,
+  "intervals": [
+    {
+      "graph": "enzyme",
+      "query": 1,
+      "population": "uniform",
+      "interval": "42713–48815"
+    },
+    {
+      "graph": "init",
+      "query": 3,
+      "population": "uniform",
+      "interval": "2140446–2446224"
+    },
+    {
+      "graph": "init",
+      "query": 4,
+      "population": "uniform",
+      "interval": "1834668–2140446"
+    },
+    {
+      "graph": "jiaozi",
+      "query": 3,
+      "population": "eligible",
+      "interval": "5221–7832"
+    },
+    {
+      "graph": "jiaozi",
+      "query": 3,
+      "population": "uniform",
+      "interval": "9616–27476"
+    },
+    {
+      "graph": "jiaozi",
+      "query": 4,
+      "population": "eligible",
+      "interval": "6422–9633"
+    },
+    {
+      "graph": "jiaozi",
+      "query": 4,
+      "population": "uniform",
+      "interval": "13738–20607"
+    },
+    {
+      "graph": "sunflow",
+      "query": 3,
+      "population": "eligible",
+      "interval": "5110–5840"
+    },
+    {
+      "graph": "sunflow",
+      "query": 3,
+      "population": "uniform",
+      "interval": "11598–13531"
+    },
+    {
+      "graph": "sunflow",
+      "query": 4,
+      "population": "eligible",
+      "interval": "7970–9109"
+    },
+    {
+      "graph": "sunflow",
+      "query": 4,
+      "population": "uniform",
+      "interval": "11598–13531"
+    },
+    {
+      "graph": "x264_field_sensitive_alias",
+      "query": 3,
+      "population": "eligible",
+      "interval": "2363–2953"
+    },
+    {
+      "graph": "x264_field_sensitive_alias",
+      "query": 3,
+      "population": "uniform",
+      "interval": "6768–9025"
+    },
+    {
+      "graph": "x264_field_sensitive_alias",
+      "query": 4,
+      "population": "eligible",
+      "interval": "5674–6809"
+    },
+    {
+      "graph": "x264_field_sensitive_alias",
+      "query": 4,
+      "population": "uniform",
+      "interval": "9025–11281"
+    },
+    {
+      "graph": "xz",
+      "query": 3,
+      "population": "eligible",
+      "interval": "2213–3162"
+    },
+    {
+      "graph": "xz",
+      "query": 3,
+      "population": "uniform",
+      "interval": "3049–5336"
+    },
+    {
+      "graph": "xz",
+      "query": 4,
+      "population": "eligible",
+      "interval": "2217–3168"
+    },
+    {
+      "graph": "xz",
+      "query": 4,
+      "population": "uniform",
+      "interval": "5336–7623"
+    },
+    {
+      "graph": "yago2s",
+      "query": 1,
+      "population": "eligible",
+      "interval": "428551–535688"
+    },
+    {
+      "graph": "yago2s",
+      "query": 1,
+      "population": "uniform",
+      "interval": "1265727–4430044"
+    },
+    {
+      "graph": "yago2s",
+      "query": 2,
+      "population": "uniform",
+      "interval": "12657270–15821587"
+    },
+    {
+      "graph": "yago2s",
+      "query": 4,
+      "population": "uniform",
+      "interval": "22150222–25314540"
+    }
+  ]
+}
