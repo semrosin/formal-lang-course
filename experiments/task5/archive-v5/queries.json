@@ -1,0 +1,56 @@
+{
+  "sunflow": [
+    "assign | alloc",
+    "(assign | alloc) assign",
+    "assign assign*",
+    "(assign | alloc) assign*"
+  ],
+  "enzyme": [
+    "broaderTransitive | type",
+    "(broaderTransitive | type) broaderTransitive",
+    "broaderTransitive broaderTransitive*",
+    "(broaderTransitive | type) broaderTransitive*"
+  ],
+  "x264_field_sensitive_alias": [
+    "a | d",
+    "(a | d) a",
+    "a a*",
+    "(a | d) a*"
+  ],
+  "xz": [
+    "a | call_91",
+    "(a | call_91) a",
+    "a a*",
+    "(a | call_91) a*"
+  ],
+  "scikit-learn": [
+    "wasDerivedFrom | wasGeneratedBy",
+    "(wasDerivedFrom | wasGeneratedBy) wasDerivedFrom",
+    "wasDerivedFrom wasDerivedFrom*",
+    "(wasDerivedFrom | wasGeneratedBy) wasDerivedFrom*"
+  ],
+  "jiaozi": [
+    "eps | vpsh_1",
+    "(eps | vpsh_1) eps",
+    "eps eps*",
+    "(eps | vpsh_1) eps*"
+  ],
+  "unigraph_2": [
+    "interacts_with | participate_in",
+    "(interacts_with | participate_in) interacts_with",
+    "interacts_with interacts_with*",
+    "(interacts_with | participate_in) interacts_with*"
+  ],
+  "init": [
+    "a | d",
+    "(a | d) a",
+    "a a*",
+    "(a | d) a*"
+  ],
+  "yago2s": [
+    "isLocatedIn | wasBornIn",
+    "(isLocatedIn | wasBornIn) isLocatedIn",
+    "isLocatedIn isLocatedIn*",
+    "(isLocatedIn | wasBornIn) isLocatedIn*"
+  ]
+}

@@ -1,0 +1,254 @@
+{
+  "sunflow Q1": {
+    "cpu_percent_before": 0.3,
+    "available": 5391589376,
+    "sampled_peak_rss": 186290176,
+    "system_swap_in": 4096,
+    "system_swap_out": 0
+  },
+  "sunflow Q2": {
+    "cpu_percent_before": 0.5,
+    "available": 5399773184,
+    "sampled_peak_rss": 186695680,
+    "system_swap_in": 20480,
+    "system_swap_out": 0
+  },
+  "sunflow Q3": {
+    "cpu_percent_before": 0.4,
+    "available": 5396062208,
+    "sampled_peak_rss": 189853696,
+    "system_swap_in": 24576,
+    "system_swap_out": 0
+  },
+  "sunflow Q4": {
+    "cpu_percent_before": 0.4,
+    "available": 5377953792,
+    "sampled_peak_rss": 190144512,
+    "system_swap_in": 110592,
+    "system_swap_out": 0
+  },
+  "enzyme Q1": {
+    "cpu_percent_before": 1.0,
+    "available": 5384577024,
+    "sampled_peak_rss": 188354560,
+    "system_swap_in": 0,
+    "system_swap_out": 0
+  },
+  "enzyme Q2": {
+    "cpu_percent_before": 0.3,
+    "available": 5389094912,
+    "sampled_peak_rss": 188608512,
+    "system_swap_in": 0,
+    "system_swap_out": 0
+  },
+  "enzyme Q3": {
+    "cpu_percent_before": 0.3,
+    "available": 5385265152,
+    "sampled_peak_rss": 189640704,
+    "system_swap_in": 0,
+    "system_swap_out": 0
+  },
+  "enzyme Q4": {
+    "cpu_percent_before": 0.3,
+    "available": 5399711744,
+    "sampled_peak_rss": 191631360,
+    "system_swap_in": 4096,
+    "system_swap_out": 0
+  },
+  "x264_field_sensitive_alias Q1": {
+    "cpu_percent_before": 0.2,
+    "available": 5388681216,
+    "sampled_peak_rss": 186028032,
+    "system_swap_in": 0,
+    "system_swap_out": 0
+  },
+  "x264_field_sensitive_alias Q2": {
+    "cpu_percent_before": 1.5,
+    "available": 5397630976,
+    "sampled_peak_rss": 186957824,
+    "system_swap_in": 0,
+    "system_swap_out": 0
+  },
+  "x264_field_sensitive_alias Q3": {
+    "cpu_percent_before": 0.3,
+    "available": 5393293312,
+    "sampled_peak_rss": 193626112,
+    "system_swap_in": 151552,
+    "system_swap_out": 0
+  },
+  "x264_field_sensitive_alias Q4": {
+    "cpu_percent_before": 0.3,
+    "available": 5384101888,
+    "sampled_peak_rss": 193118208,
+    "system_swap_in": 45056,
+    "system_swap_out": 0
+  },
+  "xz Q1": {
+    "cpu_percent_before": 0.3,
+    "available": 5385465856,
+    "sampled_peak_rss": 188432384,
+    "system_swap_in": 0,
+    "system_swap_out": 0
+  },
+  "xz Q2": {
+    "cpu_percent_before": 1.8,
+    "available": 5394628608,
+    "sampled_peak_rss": 189403136,
+    "system_swap_in": 0,
+    "system_swap_out": 0
+  },
+  "xz Q3": {
+    "cpu_percent_before": 0.3,
+    "available": 5393362944,
+    "sampled_peak_rss": 200986624,
+    "system_swap_in": 196608,
+    "system_swap_out": 0
+  },
+  "xz Q4": {
+    "cpu_percent_before": 0.6,
+    "available": 5378629632,
+    "sampled_peak_rss": 201678848,
+    "system_swap_in": 11137024,
+    "system_swap_out": 0
+  },
+  "scikit-learn Q1": {
+    "cpu_percent_before": 0.2,
+    "available": 5374263296,
+    "sampled_peak_rss": 185245696,
+    "system_swap_in": 0,
+    "system_swap_out": 0
+  },
+  "scikit-learn Q2": {
+    "cpu_percent_before": 0.3,
+    "available": 5382397952,
+    "sampled_peak_rss": 186408960,
+    "system_swap_in": 0,
+    "system_swap_out": 0
+  },
+  "scikit-learn Q3": {
+    "cpu_percent_before": 1.0,
+    "available": 5378338816,
+    "sampled_peak_rss": 185749504,
+    "system_swap_in": 4096,
+    "system_swap_out": 0
+  },
+  "scikit-learn Q4": {
+    "cpu_percent_before": 0.2,
+    "available": 5384155136,
+    "sampled_peak_rss": 186183680,
+    "system_swap_in": 4096,
+    "system_swap_out": 0
+  },
+  "jiaozi Q1": {
+    "cpu_percent_before": 0.3,
+    "available": 5385961472,
+    "sampled_peak_rss": 188817408,
+    "system_swap_in": 0,
+    "system_swap_out": 0
+  },
+  "jiaozi Q2": {
+    "cpu_percent_before": 0.6,
+    "available": 5381603328,
+    "sampled_peak_rss": 190726144,
+    "system_swap_in": 4096,
+    "system_swap_out": 0
+  },
+  "jiaozi Q3": {
+    "cpu_percent_before": 0.3,
+    "available": 5375758336,
+    "sampled_peak_rss": 590766080,
+    "system_swap_in": 234045440,
+    "system_swap_out": 491405312
+  },
+  "jiaozi Q4": {
+    "cpu_percent_before": 0.9,
+    "available": 5463511040,
+    "sampled_peak_rss": 563396608,
+    "system_swap_in": 241754112,
+    "system_swap_out": 522383360
+  },
+  "unigraph_2 Q1": {
+    "cpu_percent_before": 0.1,
+    "available": 5605814272,
+    "sampled_peak_rss": 183578624,
+    "system_swap_in": 20480,
+    "system_swap_out": 0
+  },
+  "unigraph_2 Q2": {
+    "cpu_percent_before": 0.7,
+    "available": 5600600064,
+    "sampled_peak_rss": 186511360,
+    "system_swap_in": 4096,
+    "system_swap_out": 0
+  },
+  "unigraph_2 Q3": {
+    "cpu_percent_before": 0.3,
+    "available": 5604077568,
+    "sampled_peak_rss": 185655296,
+    "system_swap_in": 716800,
+    "system_swap_out": 0
+  },
+  "unigraph_2 Q4": {
+    "cpu_percent_before": 6.1,
+    "available": 5610926080,
+    "sampled_peak_rss": 187158528,
+    "system_swap_in": 10489856,
+    "system_swap_out": 0
+  },
+  "init Q1": {
+    "cpu_percent_before": 0.3,
+    "available": 5579956224,
+    "sampled_peak_rss": 508039168,
+    "system_swap_in": 17006592,
+    "system_swap_out": 0
+  },
+  "init Q2": {
+    "cpu_percent_before": 0.3,
+    "available": 5596774400,
+    "sampled_peak_rss": 519278592,
+    "system_swap_in": 389120,
+    "system_swap_out": 0
+  },
+  "init Q3": {
+    "cpu_percent_before": 0.3,
+    "available": 5579468800,
+    "sampled_peak_rss": 436379648,
+    "system_swap_in": 5746688,
+    "system_swap_out": 0
+  },
+  "init Q4": {
+    "cpu_percent_before": 0.3,
+    "available": 5554401280,
+    "sampled_peak_rss": 540209152,
+    "system_swap_in": 11993088,
+    "system_swap_out": 2174976
+  },
+  "yago2s Q1": {
+    "cpu_percent_before": 0.3,
+    "available": 5530816512,
+    "sampled_peak_rss": 2424147968,
+    "system_swap_in": 419246080,
+    "system_swap_out": 981880832
+  },
+  "yago2s Q2": {
+    "cpu_percent_before": 1.1,
+    "available": 5832687616,
+    "sampled_peak_rss": 2977460224,
+    "system_swap_in": 732168192,
+    "system_swap_out": 1159688192
+  },
+  "yago2s Q3": {
+    "cpu_percent_before": 0.3,
+    "available": 5771583488,
+    "sampled_peak_rss": 2757013504,
+    "system_swap_in": 1561804800,
+    "system_swap_out": 2566746112
+  },
+  "yago2s Q4": {
+    "cpu_percent_before": 0.2,
+    "available": 5802070016,
+    "sampled_peak_rss": 2807115776,
+    "system_swap_in": 1823412224,
+    "system_swap_out": 2974240768
+  }
+}
